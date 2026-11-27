@@ -37,9 +37,9 @@ try {
   await poll(() => evaluate('location.origin === "http://127.0.0.1:4175"'));
   await evaluate('localStorage.setItem("tc-chat:username", "Escrow smoke"); localStorage.setItem("tc-chat:onboarding-done", "1"); localStorage.setItem("tc-chat:locale", "en");');
   await call('Page.navigate', { url: url + '#/escrow-smoke-' + Date.now() });
-  const label = await poll(() => evaluate('Array.from(document.querySelectorAll(".room-tabs button")).find(b => /escrow|エスクロー/i.test(b.textContent))?.textContent'));
-  console.log('Escrow header action:', label);
-  await evaluate('Array.from(document.querySelectorAll(".room-tabs button")).find(b => /escrow|エスクロー/i.test(b.textContent)).click()');
+  const label = await poll(() => evaluate('document.querySelector(".room-vault-btn")?.getAttribute("aria-label")'));
+  console.log("Vault header action:", label);
+  await evaluate('document.querySelector(".room-vault-btn").click()');
   const state = await poll(() => evaluate('document.querySelector("[role=dialog]")?.innerText'));
   if (!/mistl/.test(state)) throw new Error('Escrow panel failed to render');
   await new Promise(r => setTimeout(r, 500)); // Let the modal entrance animation settle before visual QA.

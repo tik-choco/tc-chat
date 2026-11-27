@@ -16,6 +16,24 @@ export function formatBytes(bytes: number): string {
 }
 
 export const GLOBAL_ROOM_ID = "global";
+/**
+ * The global room is hidden for now: it isn't listed in the sidebar and
+ * nothing lands on it (a stored last view or a `#/global` link falls through
+ * to {@link LANDING_ROOM_ID}). Its storage/relay rules stay intact, so flipping
+ * this back to `true` restores the feature as it was.
+ */
+export const GLOBAL_ROOM_VISIBLE = false;
+export const DEFAULT_TEXT_CHANNEL_ID = "general";
+export const DEFAULT_VOICE_CHANNEL_ID = "voice";
+
+export function isChannelId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
+export function roomSupportsChannels(roomId: string | null): roomId is string {
+  return !!roomId && roomId !== GLOBAL_ROOM_ID && !isLocalOnlyRoom(roomId) &&
+    !/^dm-[a-f0-9]{32}$/.test(roomId);
+}
 
 /**
  * The personal notes space. It occupies a slot in the room list and switches
@@ -29,6 +47,16 @@ export const GLOBAL_ROOM_ID = "global";
  * land here, which is harmless: it only ever opens the visitor's own notes.
  */
 export const PERSONAL_ROOM_ID = "tc-chat:personal";
+
+/** Where the app lands with nothing better to show (first visit, after leaving a room). */
+export const LANDING_ROOM_ID = GLOBAL_ROOM_VISIBLE ? GLOBAL_ROOM_ID : PERSONAL_ROOM_ID;
+
+/** A view onto the hidden global room is redirected to the landing room. */
+export function visibleLocation(loc: AppLocation): AppLocation {
+  return !GLOBAL_ROOM_VISIBLE && loc.roomId === GLOBAL_ROOM_ID
+    ? { roomId: LANDING_ROOM_ID, tab: "chat", threadId: null, channelId: null }
+    : loc;
+}
 
 export function isPersonalRoom(roomId: string | null): boolean {
   return roomId === PERSONAL_ROOM_ID;
@@ -58,19 +86,22 @@ export type RoomTab = (typeof ROOM_TABS)[number];
 
 /**
  * Everything the URL needs to say "what's on screen": the room, which of its
- * tabs, and — on the board — which thread is open.
+ * tabs, and the selected text channel or board thread.
  */
 export type AppLocation = {
   roomId: string;
   tab: RoomTab;
   /** Open board thread (a root node id); only shown in the hash on "board". */
   threadId: string | null;
+  /** Non-default text channel, shown in the hash on "chat". */
+  channelId: string | null;
 };
 
 /**
  * The on-screen location is mirrored into the URL hash — `#/<roomId>` for
  * chat (the historical form, so old links keep working), `#/<roomId>/<tab>`
- * for the other tabs, plus `/<threadId>` when a board thread is open — so the
+ * for the other tabs, plus `/<threadId>` when a board thread is open. A custom
+ * text channel uses `#/<roomId>/chat/<channelId>`. This lets the
  * address bar always deep-links / bookmarks exactly what's visible. Kept in
  * the hash rather than the real path so it needs no server rewrite and works
  * identically from the installed PWA.
@@ -79,6 +110,10 @@ export function hashForLocation(loc: AppLocation): string {
   let hash = `#/${encodeURIComponent(loc.roomId)}`;
   if (loc.tab !== "chat") hash += `/${loc.tab}`;
   if (loc.tab === "board" && loc.threadId) hash += `/${encodeURIComponent(loc.threadId)}`;
+  if (loc.tab === "chat" && roomSupportsChannels(loc.roomId) &&
+      isChannelId(loc.channelId) && loc.channelId !== DEFAULT_TEXT_CHANNEL_ID) {
+    hash += `/chat/${loc.channelId}`;
+  }
   return hash;
 }
 
@@ -101,20 +136,26 @@ export function locationFromHash(hash: string): AppLocation | null {
   }
   if (!roomId) return null;
   const tab = (ROOM_TABS as readonly string[]).includes(tabSeg) ? (tabSeg as RoomTab) : "chat";
-  let threadId: string | null = null;
-  if (tab === "board" && threadSeg) {
+  let detail: string | null = null;
+  if (threadSeg) {
     try {
-      threadId = decodeURIComponent(threadSeg);
+      detail = decodeURIComponent(threadSeg);
     } catch {
-      threadId = null;
+      // A malformed detail leaves the room and tab navigable.
     }
   }
-  return { roomId, tab, threadId };
+  return {
+    roomId,
+    tab,
+    threadId: tab === "board" ? detail : null,
+    channelId: tabSeg === "chat" && roomSupportsChannels(roomId) &&
+      isChannelId(detail) && detail !== DEFAULT_TEXT_CHANNEL_ID ? detail : null,
+  };
 }
 
 /** Hash for a room's chat tab — the shape notification deep links use. */
 export function hashForRoomId(roomId: string): string {
-  return hashForLocation({ roomId, tab: "chat", threadId: null });
+  return hashForLocation({ roomId, tab: "chat", threadId: null, channelId: null });
 }
 
 /** Just the room from a hash; an empty/garbled hash falls back to global. */

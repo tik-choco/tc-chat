@@ -1,10 +1,14 @@
 import { escrow } from "../catalog/escrow";
+import { channels } from "../catalog/channels";
+import { vault } from "../catalog/vault";
 import { ai } from "../catalog/ai";
 import type { Messages } from "../messages";
 
 // 한국어 — full translation of the Japanese source strings.
 export const ko: Messages = {
   escrow: escrow.ko,
+  channels: channels.ko,
+  vault: vault.ko,
   ai: ai.ko,
   common: {
     cancel: "취소",
@@ -445,9 +449,9 @@ export const ko: Messages = {
     roomAlertsDesc:
       "알림을 꺼도 이 방의 게시물은 평소처럼 도착하고 저장돼요. 멈추는 건 데스크톱 알림과 안 읽음 배지뿐이에요(사용자 차단과는 다른 기능이에요).",
     notifyLabel: "데스크톱 알림",
-    notifyDesc: "이 방에 새 게시물이 와도 데스크톱 알림을 띄우지 않아요.",
+    notifyDesc: "이 방에 새 게시물이 오면 데스크톱 알림을 띄워요. 선택을 해제하면 알리지 않아요.",
     badgeLabel: "안 읽음 배지",
-    badgeDesc: "이 방의 안 읽음 개수를 사이드바에 표시하지 않아요.",
+    badgeDesc: "이 방의 안 읽음 개수를 사이드바에 표시해요. 선택을 해제하면 숨겨요.",
     silencedBadge: "알림 끔",
     toggleAria: "'{room}'의 알림 설정 전환",
     settingsEmpty: "알림을 끈 방이 없어요",
@@ -477,7 +481,7 @@ export const ko: Messages = {
     title: "내 메모",
     subtitle: "이 기기에만 저장돼요",
     privacyNote:
-      "여기에 쓴 내용은 누구에게도 전송되지 않아요. 다른 방과 달리 통신도 동기화도 하지 않고, 이 기기 안에만 저장돼요.",
+      "여기에 쓴 내용은 방의 누구에게도 전송되지 않아요. 이 기기에 저장되며, 분산 보관소를 쓸 때만 나만 읽을 수 있는 암호화된 사본이 mistl에 보관돼요.",
     empty: "아직 메모가 없어요. 떠오르는 것을 편하게 적어 두세요.",
     composerPlaceholder: "메모를 입력하세요…",
     send: "저장",

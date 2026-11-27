@@ -1,3 +1,5 @@
+UI name: 分散保管庫 / Distributed vault (as in mistl); code, wire types and keys keep `escrow`. The personal-data vault lives in src/vault/ and reuses only the portable core.
+
 portable core copied verbatim from tc-linkai src/escrow @ ad7e330; keep byte-identical, vector tests must pass
 
 App policy lives in config.ts, checkpoint.ts and controller.ts. The adapter uses the existing singleton mist wrapper. SPEC2 W3 uses a room-id-deduplicated registry for the active shared room and accepted DMs, capped at eight concurrent controllers. The active room is pinned; accepted DM wire activity rotates the least recently used background entry. An OPFS signed-evidence journal supplements the short live replay logs; unsupported legacy manifests and attachments exceeding the budgets are reported as omissions.

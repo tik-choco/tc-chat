@@ -312,7 +312,9 @@ describe("AI conversation storage", () => {
       saveAiConversation(conversation("other", 4)),
       deleteAiConversation("other"),
     ]);
-    expect(await loadAiConversation("x")).toEqual({ ...replacement, title: "final" });
+    const renamed = await loadAiConversation("x");
+    expect(renamed).toEqual({ ...replacement, title: "final", updatedAt: expect.any(Number) });
+    expect(renamed?.updatedAt).toBeGreaterThan(replacement.updatedAt);
     expect((await loadAiIndex()).map((row) => row.id)).toEqual(["x"]);
     expect(await loadAiConversation("other")).toBeNull();
   });

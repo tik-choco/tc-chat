@@ -1,9 +1,12 @@
 import { RoomEscrowPanel } from "./components/RoomEscrowPanel";
 import { useRoomEscrow } from "./hooks/useRoomEscrow";
+import { PersonalVaultPanel } from "./components/PersonalVaultPanel";
+import { usePersonalVault } from "./hooks/usePersonalVault";
 import { eligibleRoom } from "./escrow/config";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import "./styles/layout.css";
 import "./styles/sidebar.css";
+import "./styles/channels.css";
 import "./styles/chat.css";
 import "./styles/voice.css";
 import "./styles/video.css";
@@ -57,6 +60,12 @@ import { useProfile } from "./hooks/useProfile";
 import { useProfileDirectory } from "./hooks/useProfileDirectory";
 import { useRoomDisplayName } from "./hooks/useRoomDisplayName";
 import { useRoomMeta } from "./hooks/useRoomMeta";
+import { useRoomChannels } from "./hooks/useRoomChannels";
+import { channelFallbackName } from "./lib/roomChannelsStore";
+import {
+  loadChannelReadTimes, loadChannelSelection, saveChannelReadTimes, saveChannelSelection,
+  type ChannelReadTimes,
+} from "./lib/channelViewStore";
 import { useTheme } from "./hooks/useTheme";
 import { useMutes } from "./hooks/useMutes";
 import { useRoomNotify } from "./hooks/useRoomNotify";
@@ -80,7 +89,12 @@ import { getNode, createMistStorageBackend } from "./lib/mistClient";
 import { identityFor } from "./lib/profileDirectory";
 import { ensureDidIdentity, ensureSharedDidIdentity } from "./crypto/didIdentity";
 import {
+  DEFAULT_TEXT_CHANNEL_ID,
+  DEFAULT_VOICE_CHANNEL_ID,
   GLOBAL_ROOM_ID,
+  LANDING_ROOM_ID,
+  visibleLocation,
+  roomSupportsChannels,
   isPersonalRoom,
   isAiRoom,
   hashForLocation,
@@ -102,14 +116,23 @@ export function App() {
   const [username, setUsername] = useState(() => loadUsername());
   // Where to land: an explicit deep link in the hash wins; with no hash,
   // reopen whatever room/tab/thread was on screen last session (saved by the
-  // hash-mirroring effect below); a first-ever visit gets the global chat.
+  // hash-mirroring effect below); a first-ever visit gets LANDING_ROOM_ID.
   const [initialView] = useState<AppLocation>(
-    () =>
-      locationFromHash(window.location.hash) ??
-      loadLastView() ?? { roomId: GLOBAL_ROOM_ID, tab: "chat", threadId: null },
+    () => {
+      const fromHash = locationFromHash(window.location.hash);
+      const hash = fromHash && visibleLocation(fromHash);
+      if (hash) return hash.tab === "chat" ? hash : {
+        ...hash, channelId: loadChannelSelection(hash.roomId).text ?? null,
+      };
+      const last = loadLastView();
+      return last ? visibleLocation(last) : { roomId: LANDING_ROOM_ID, tab: "chat", threadId: null, channelId: null };
+    },
   );
   const [activeRoomId, setActiveRoomId] = useState(initialView.roomId);
   const [roomTab, setRoomTab] = useState<RoomTab>(initialView.tab);
+  const [selectedChannelId, setSelectedChannelId] = useState(initialView.channelId);
+  const [pageVisible, setPageVisible] = useState(!document.hidden);
+  const [readState, setReadState] = useState<{ roomId: string; times: ChannelReadTimes } | null>(null);
   // The board's open thread lives up here (not in ProjectBoard) so it can be
   // part of the URL — deep links straight into a thread — and of the
   // restored last view.
@@ -131,6 +154,10 @@ export function App() {
   const [personalCalendarOpen, setPersonalCalendarOpen] = useState(false);
   const [roomNameOpen, setRoomNameOpen] = useState(false);
   const [roomEscrowOpen, setRoomEscrowOpen] = useState(false);
+  const [personalVaultOpen, setPersonalVaultOpen] = useState(false);
+  // The room vault dialog belongs to the room it was opened for; switching
+  // rooms (sidebar, hash navigation, search) must not carry it along.
+  useEffect(() => setRoomEscrowOpen(false), [activeRoomId]);
   const [roomIdentityOpen, setRoomIdentityOpen] = useState(false);
   // Which room's invite share sheet is open (any room in the list, not just the
   // active one — the sidebar can invite to a room without switching to it).
@@ -188,6 +215,10 @@ export function App() {
     cancelFriendRequest,
     removeFriend,
   } = useFriends(isLocalOnly ? null : activeRoomId, nodeId, roomDisplayName);
+  // DM room ids are derived from the accepted friend's DID pair.
+  const activeFriend = friends.find((f) => f.roomId === activeRoomId && f.status === "accepted");
+  const isDm = activeFriend !== undefined;
+  const hasChannels = !isDm && roomSupportsChannels(activeRoomId);
   const personalEvents = usePersonalEvents();
   const personalNotes = usePersonalNotes();
   const {
@@ -203,6 +234,56 @@ export function App() {
     typingNames,
     notifyTyping,
   } = useChatRoom(username && !isLocalOnly ? activeRoomId : null, roomDisplayName);
+  const roomChannels = useRoomChannels(
+    hasChannels ? activeRoomId : null, status === "joined", messages,
+    t("channels.defaultText"), t("channels.defaultVoice"),
+  );
+  const selectedRecord = selectedChannelId && Object.hasOwn(roomChannels.records, selectedChannelId)
+    ? roomChannels.records[selectedChannelId] : undefined;
+  const activeTextChannel = hasChannels && selectedChannelId !== DEFAULT_VOICE_CHANNEL_ID && selectedRecord?.kind !== "voice"
+    ? selectedChannelId ?? DEFAULT_TEXT_CHANNEL_ID : DEFAULT_TEXT_CHANNEL_ID;
+  const textChannelName = (Object.hasOwn(roomChannels.records, activeTextChannel)
+    ? roomChannels.records[activeTextChannel].name : undefined) ??
+    (activeTextChannel === DEFAULT_TEXT_CHANNEL_ID ? t("channels.defaultText") : channelFallbackName(activeTextChannel).slice(1));
+
+  useEffect(() => {
+    const onVisibility = () => setPageVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  const lastRead = useMemo(() => readState?.roomId === activeRoomId
+    ? readState.times : loadChannelReadTimes(activeRoomId), [activeRoomId, readState]);
+  const viewingChannel = hasChannels && roomTab === "chat" && pageVisible;
+  const { unreadByChannel, latestViewed } = useMemo(() => {
+    const unreadByChannel = new Map<string, number>();
+    let latestViewed = 0;
+    if (hasChannels) {
+      for (const message of messages) {
+        if (message.roomId !== activeRoomId || message.deleted || !Number.isFinite(message.timestamp)) continue;
+        const id = message.channel ?? DEFAULT_TEXT_CHANNEL_ID;
+        if (viewingChannel && id === activeTextChannel) {
+          latestViewed = Math.max(latestViewed, message.timestamp);
+        } else if (message.fromId !== nodeId && message.timestamp > (Object.hasOwn(lastRead, id) ? lastRead[id] : 0)) {
+          unreadByChannel.set(id, (unreadByChannel.get(id) ?? 0) + 1);
+        }
+      }
+    }
+    return { unreadByChannel, latestViewed };
+  }, [messages, activeRoomId, activeTextChannel, hasChannels, viewingChannel, nodeId, lastRead]);
+
+  useEffect(() => {
+    if (!viewingChannel || status !== "joined") return;
+    setReadState((previous) => {
+      const times = previous?.roomId === activeRoomId ? previous.times : loadChannelReadTimes(activeRoomId);
+      const old = Object.hasOwn(times, activeTextChannel) ? times[activeTextChannel] : 0;
+      const time = Math.max(Date.now(), latestViewed);
+      if (old >= time) return previous;
+      const next = { ...times, [activeTextChannel]: time };
+      saveChannelReadTimes(activeRoomId, next);
+      return { roomId: activeRoomId, times: next };
+    });
+  }, [viewingChannel, status, activeRoomId, activeTextChannel, latestViewed]);
   // The board is the "board" surface of the same post engine — recursive
   // (parentId), so a comment is just a post whose parentId points at another.
   const {
@@ -223,7 +304,23 @@ export function App() {
   // (which would otherwise broadcast to whoever happens to be present) are
   // disabled there.
   const inCallableRoom = status === "joined" && activeRoomId !== GLOBAL_ROOM_ID;
-  const voice = useVoiceChat(inCallableRoom ? activeRoomId : null);
+  const voice = useVoiceChat(inCallableRoom ? activeRoomId : null, peers, roomDisplayName);
+  const { channelId: joinedVoiceChannel, leave: leaveVoice } = voice;
+  useEffect(() => {
+    if (!hasChannels || !joinedVoiceChannel) return;
+    if (roomChannels.records[joinedVoiceChannel]?.deleted) {
+      leaveVoice();
+    } else {
+      saveChannelSelection(activeRoomId, { voice: joinedVoiceChannel });
+    }
+  }, [activeRoomId, hasChannels, roomChannels.records, joinedVoiceChannel, leaveVoice]);
+
+  const preferredVoiceChannel = hasChannels ? loadChannelSelection(activeRoomId).voice : undefined;
+  const joinVoiceChannel = preferredVoiceChannel && roomChannels.channels.some(({ id, kind }) =>
+    id === preferredVoiceChannel && kind === "voice") ? preferredVoiceChannel : DEFAULT_VOICE_CHANNEL_ID;
+  const voiceChannelName = roomChannels.channels.find(({ id }) => id === joinedVoiceChannel)?.name;
+  const remoteVoiceCount = Math.max(0,
+    (voice.participantsByChannel.get(joinedVoiceChannel ?? joinVoiceChannel)?.length ?? 0) - Number(voice.joined));
   const screenShare = useScreenShare(inCallableRoom ? activeRoomId : null);
   const videoCall = useVideoCall(inCallableRoom ? activeRoomId : null);
   // Late joiners request prior chat + board history once they're in the room.
@@ -248,6 +345,11 @@ export function App() {
     metaFor: sharedRoomMetaFor,
     setRoomMeta,
   } = useRoomMeta(status === "joined" ? activeRoomId : null);
+
+  // The PERSONAL distributed vault (notes, personal calendar, AI chats) is a
+  // separate, identity-keyed backup that runs for the whole page lifetime,
+  // independent of which room is on screen.
+  const personalVault = usePersonalVault(nodeId);
 
   const roomEscrow = useRoomEscrow(status === "joined" && eligibleRoom(activeRoomId) ? activeRoomId : null,
     nodeId ? friends.filter(f => f.status === "accepted").map(f => f.roomId) : []);
@@ -279,13 +381,17 @@ export function App() {
   // push) keeps channel-hopping out of the back stack, and — since it fires
   // no hashchange — won't loop with the listener below.
   useEffect(() => {
-    const view: AppLocation = { roomId: activeRoomId, tab: roomTab, threadId: boardThreadId };
+    const view: AppLocation = {
+      roomId: activeRoomId, tab: roomTab, threadId: boardThreadId,
+      channelId: activeTextChannel === DEFAULT_TEXT_CHANNEL_ID ? null : activeTextChannel,
+    };
     const target = hashForLocation(view);
     if (window.location.hash !== target) {
       window.history.replaceState(null, "", target);
     }
     saveLastView(view);
-  }, [activeRoomId, roomTab, boardThreadId]);
+    if (hasChannels) saveChannelSelection(activeRoomId, { text: view.channelId });
+  }, [activeRoomId, roomTab, boardThreadId, activeTextChannel, hasChannels]);
 
   // The reverse direction: browser back/forward, a pasted deep link, or a hand
   // edit of the hash navigates. This only fires for real external navigation
@@ -295,11 +401,13 @@ export function App() {
   // plain setState calls are enough here.
   useEffect(() => {
     function onHashChange() {
-      const loc = locationFromHash(window.location.hash);
-      if (!loc) return;
+      const raw = locationFromHash(window.location.hash);
+      if (!raw) return;
+      const loc = visibleLocation(raw);
       setActiveRoomId((cur) => (cur === loc.roomId ? cur : loc.roomId));
       setRoomTab(loc.tab);
       setBoardThreadId(loc.threadId);
+      setSelectedChannelId(loc.tab === "chat" ? loc.channelId : loadChannelSelection(loc.roomId).text ?? null);
     }
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
@@ -369,18 +477,34 @@ export function App() {
   }
 
   function handleSelectRoom(id: string) {
-    voice.leave();
-    screenShare.stop();
-    videoCall.stop();
-    setActiveRoomId(id);
+    if (id !== activeRoomId) {
+      voice.leave();
+      screenShare.stop();
+      videoCall.stop();
+      setActiveRoomId(id);
+      setSelectedChannelId(loadChannelSelection(id).text ?? null);
+    }
     setRoomTab("chat");
     setBoardThreadId(null);
     setSidebarOpen(false); // dismiss the drawer once a room is picked (mobile)
   }
 
+  function handleSelectText(id: string) {
+    setSelectedChannelId(id === DEFAULT_TEXT_CHANNEL_ID ? null : id);
+    setRoomTab("chat");
+    setBoardThreadId(null);
+    setSidebarOpen(false);
+  }
+
+  async function handleRemoveChannel(id: string) {
+    const ok = await roomChannels.remove(id);
+    if (ok) setSelectedChannelId((current) => current === id ? null : current);
+    return ok;
+  }
+
   function handleLeaveRoom(id: string) {
     leaveRoom(id);
-    if (activeRoomId === id) handleSelectRoom(GLOBAL_ROOM_ID);
+    if (activeRoomId === id) handleSelectRoom(LANDING_ROOM_ID);
   }
 
   function handleSendFriendRequest(name: string) {
@@ -415,12 +539,15 @@ export function App() {
    * scroll-to-post mechanism in any surface yet, so within a long stream the
    * user still has to spot the message themselves.
    */
-  function handleSearchJump(roomId: string, surface: PostSurface, postId: string) {
+  function handleSearchJump(roomId: string, surface: PostSurface, postId: string, channelId?: string) {
     if (roomId !== activeRoomId) {
       voice.leave();
       screenShare.stop();
       videoCall.stop();
       setActiveRoomId(roomId);
+    }
+    if (surface === "chat" || roomId !== activeRoomId) {
+      setSelectedChannelId(surface === "chat" ? channelId ?? null : loadChannelSelection(roomId).text ?? null);
     }
     setRoomTab(surface);
     setBoardThreadId(surface === "board" ? boardThreadRootFor(roomId, postId) : null);
@@ -430,7 +557,7 @@ export function App() {
   function handleRemoveFriend(did: string) {
     const friend = friends.find((f) => f.did === did && f.status === "accepted");
     removeFriend(did);
-    if (friend && activeRoomId === friend.roomId) handleSelectRoom(GLOBAL_ROOM_ID);
+    if (friend && activeRoomId === friend.roomId) handleSelectRoom(LANDING_ROOM_ID);
   }
 
   if (!username) {
@@ -438,12 +565,6 @@ export function App() {
   }
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId);
-  // A DM's room id isn't in the persisted rooms list (see friendsStore.ts) — it's
-  // computed on the fly from the friend's DID pair, so resolve its display name
-  // (and "is this a DM" flag) from the friends list instead. Only accepted
-  // friends have a live DM — pending requests don't get a channel yet.
-  const activeFriend = friends.find((f) => f.roomId === activeRoomId && f.status === "accepted");
-  const isDm = activeFriend !== undefined;
   // The label an invite link supplied for this room, until it's added to the
   // room list (at which point the list's own label takes over).
   const invitedName = pendingInvite?.roomId === activeRoomId ? pendingInvite.name : null;
@@ -534,6 +655,22 @@ export function App() {
         rooms={rooms}
         roomMetaFor={sharedRoomMetaFor}
         activeRoomId={activeRoomId}
+        linkRoomName={!activeRoom && hasChannels ? roomName : undefined}
+        channelList={hasChannels ? {
+          channels: roomChannels.channels,
+          ready: status === "joined",
+          activeText: roomTab === "chat" ? activeTextChannel : null,
+          activeVoice: voice.channelId,
+          voiceError: voice.error && (sidebarOpen || roomTab !== "chat"),
+          unread: roomAlertsFor(activeRoomId).badge ? unreadByChannel : new Map(),
+          participants: voice.participantsByChannel,
+          directory,
+          onSelectText: handleSelectText,
+          onSelectVoice: (id) => void voice.join(id),
+          onCreate: roomChannels.create,
+          onRename: roomChannels.rename,
+          onRemove: handleRemoveChannel,
+        } : undefined}
         onSelectRoom={handleSelectRoom}
         onJoinRoom={(id, name) => joinRoom(id, name)}
         onLeaveRoom={handleLeaveRoom}
@@ -572,6 +709,8 @@ export function App() {
           error={personalNotes.error}
           onDismissError={personalNotes.dismissError}
           onOpenSidebar={() => setSidebarOpen(true)}
+          onOpenVault={() => setPersonalVaultOpen(true)}
+          vaultStatus={personalVault.view.status}
           onAddText={personalNotes.addText}
           onAddAttachment={personalNotes.addAttachment}
           onEditNote={personalNotes.editNote}
@@ -580,6 +719,7 @@ export function App() {
       ) : (
         <RoomContent
           onOpenEscrow={eligibleRoom(activeRoomId) ? () => setRoomEscrowOpen(true) : undefined}
+          escrowStatus={roomEscrow.view.status}
           tab={roomTab}
           onChangeTab={setRoomTab}
           onOpenSidebar={() => setSidebarOpen(true)}
@@ -596,6 +736,9 @@ export function App() {
           chatWindowProps={{
             roomId: activeRoomId,
             roomName,
+            channelId: activeTextChannel,
+            channelName: hasChannels ? textChannelName : undefined,
+            channelReadOnly: selectedRecord?.deleted && selectedRecord.kind === "text",
             roomIconCid: isDm ? undefined : sharedRoomMeta?.iconCid,
             isDm,
             localNodeId: nodeId,
@@ -607,9 +750,9 @@ export function App() {
             selfName: roomDisplayName,
             typingNames,
             onTyping: notifyTyping,
-            onSendText: sendText,
-            onSendFile: sendFile,
-            onSendStoredFile: sendStoredFile,
+            onSendText: (text, reply) => sendText(text, reply, activeTextChannel),
+            onSendFile: (file) => sendFile(file, activeTextChannel),
+            onSendStoredFile: (entry) => sendStoredFile(entry, activeTextChannel),
             onToggleReaction: toggleChatReaction,
             onEditMessage: editMessage,
             onDeleteMessage: deleteMessage,
@@ -618,6 +761,9 @@ export function App() {
             onEditRoomIdentity: canEditRoomIdentity ? () => setRoomIdentityOpen(true) : undefined,
             onInvite: canInvite ? () => setInviteRoomId(activeRoomId) : undefined,
             voice,
+            voiceChannelName,
+            joinVoiceChannel,
+            remoteVoiceCount,
             screenShare,
             videoCall,
           }}
@@ -658,6 +804,12 @@ export function App() {
         />
       )}
 
+      {roomTab !== "chat" && voice.remoteTracks.map(({ trackId, fromId, stream }) => (
+        <audio key={`${fromId}:${trackId}`} autoPlay ref={(element) => {
+          if (element && element.srcObject !== stream) element.srcObject = stream;
+        }} />
+      ))}
+
       {profileOpen && profile && (
         <ProfilePanel
           profile={profile}
@@ -683,6 +835,10 @@ export function App() {
           onChangeActiveRoomAlerts={(prefs) => setRoomAlerts(activeRoomId, prefs)}
           silencedRooms={silencedRooms}
           onResetRoomAlerts={(id) => setRoomAlerts(id, DEFAULT_ROOM_ALERTS)}
+          onOpenPersonalVault={() => {
+            setSettingsOpen(false);
+            setPersonalVaultOpen(true);
+          }}
           onOpenArchive={() => {
             setSettingsOpen(false);
             setArchiveOpen(true);
@@ -707,6 +863,10 @@ export function App() {
           onRemove={personalEvents.removeEvent}
           onClose={() => setPersonalCalendarOpen(false)}
         />
+      )}
+
+      {personalVaultOpen && (
+        <PersonalVaultPanel vault={personalVault} onClose={() => setPersonalVaultOpen(false)} />
       )}
 
       {roomEscrowOpen && eligibleRoom(activeRoomId) && <RoomEscrowPanel key={activeRoomId} roomId={activeRoomId} escrow={roomEscrow} onClose={() => setRoomEscrowOpen(false)} />}

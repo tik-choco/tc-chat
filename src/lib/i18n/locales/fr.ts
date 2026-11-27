@@ -1,4 +1,6 @@
 import { escrow } from "../catalog/escrow";
+import { channels } from "../catalog/channels";
+import { vault } from "../catalog/vault";
 import { ai } from "../catalog/ai";
 import type { Messages } from "../messages";
 
@@ -6,6 +8,8 @@ import type { Messages } from "../messages";
 // chat apps like WhatsApp/Discord in French).
 export const fr: Messages = {
   escrow: escrow.fr,
+  channels: channels.fr,
+  vault: vault.fr,
   ai: ai.fr,
   common: {
     cancel: "Annuler",
@@ -457,9 +461,9 @@ export const fr: Messages = {
     roomAlertsDesc:
       "Mettre un salon en sourdine n'arrête pas ses publications : elles arrivent et sont enregistrées comme d'habitude. Seules les notifications du bureau et le compteur de non-lus s'arrêtent (c'est différent de masquer une personne).",
     notifyLabel: "Notifications du bureau",
-    notifyDesc: "Ne pas afficher de notification pour les nouvelles publications de ce salon.",
+    notifyDesc: "Affiche une notification pour les nouvelles publications de ce salon. Décoche pour les arrêter.",
     badgeLabel: "Compteur de non-lus",
-    badgeDesc: "Ne pas afficher le nombre de non-lus de ce salon dans la barre latérale.",
+    badgeDesc: "Affiche le nombre de non-lus de ce salon dans la barre latérale. Décoche pour le masquer.",
     silencedBadge: "En sourdine",
     toggleAria: "Modifier les notifications de « {room} »",
     settingsEmpty: "Tu n'as mis aucun salon en sourdine",
@@ -490,7 +494,7 @@ export const fr: Messages = {
     title: "Mes notes",
     subtitle: "Enregistrées sur cet appareil uniquement",
     privacyNote:
-      "Rien de ce que tu écris ici n'est envoyé à qui que ce soit. Contrairement aux autres salons, il n'y a ni transmission ni synchronisation : tout reste sur cet appareil.",
+      "Rien de ce que tu écris ici n'est envoyé à qui que ce soit dans un salon. Tout reste sur cet appareil ; seulement si tu utilises le coffre distribué, une copie chiffrée que toi seul peux lire est confiée à mistl.",
     empty: "Aucune note pour l'instant. Note ce qui te passe par la tête.",
     composerPlaceholder: "Écris une note…",
     send: "Enregistrer",

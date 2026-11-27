@@ -42,34 +42,45 @@ describe("room ↔ URL hash", () => {
 
 describe("location ↔ URL hash", () => {
   it("keeps the historical bare form for the chat tab", () => {
-    expect(hashForLocation({ roomId: "global", tab: "chat", threadId: null })).toBe("#/global");
+    expect(hashForLocation({ roomId: "global", tab: "chat", threadId: null, channelId: null })).toBe("#/global");
   });
 
   it("appends the tab segment for non-chat tabs, and the thread on board", () => {
-    expect(hashForLocation({ roomId: "r", tab: "calendar", threadId: null })).toBe("#/r/calendar");
-    expect(hashForLocation({ roomId: "r", tab: "gallery", threadId: null })).toBe("#/r/gallery");
-    expect(hashForLocation({ roomId: "r", tab: "board", threadId: null })).toBe("#/r/board");
-    expect(hashForLocation({ roomId: "r", tab: "board", threadId: "t-1" })).toBe("#/r/board/t-1");
+    expect(hashForLocation({ roomId: "r", tab: "calendar", threadId: null, channelId: null })).toBe("#/r/calendar");
+    expect(hashForLocation({ roomId: "r", tab: "gallery", threadId: null, channelId: null })).toBe("#/r/gallery");
+    expect(hashForLocation({ roomId: "r", tab: "board", threadId: null, channelId: null })).toBe("#/r/board");
+    expect(hashForLocation({ roomId: "r", tab: "board", threadId: "t-1", channelId: null })).toBe("#/r/board/t-1");
   });
 
   it("only shows the thread on the board tab (a lingering id stays out of chat URLs)", () => {
-    expect(hashForLocation({ roomId: "r", tab: "chat", threadId: "t-1" })).toBe("#/r");
+    expect(hashForLocation({ roomId: "r", tab: "chat", threadId: "t-1", channelId: null })).toBe("#/r");
   });
 
   it("round-trips locations, including ids that need percent-encoding", () => {
     const locs: AppLocation[] = [
-      { roomId: GLOBAL_ROOM_ID, tab: "chat", threadId: null },
-      { roomId: "my-team", tab: "board", threadId: newId() },
-      { roomId: "部屋 A", tab: "gallery", threadId: null },
-      { roomId: "a/b?c#d", tab: "board", threadId: "スレ/1" },
+      { roomId: GLOBAL_ROOM_ID, tab: "chat", threadId: null, channelId: null },
+      { roomId: "my-team", tab: "board", threadId: newId(), channelId: null },
+      { roomId: "部屋 A", tab: "gallery", threadId: null, channelId: null },
+      { roomId: "a/b?c#d", tab: "board", threadId: "スレ/1", channelId: null },
     ];
     for (const loc of locs) {
       expect(locationFromHash(hashForLocation(loc))).toEqual(loc);
     }
   });
 
+  it("round-trips a non-default text channel and ignores channel details elsewhere", () => {
+    const loc: AppLocation = { roomId: "部屋 A", tab: "chat", threadId: null, channelId: "work_1-2" };
+    expect(hashForLocation(loc)).toBe(`#/${encodeURIComponent(loc.roomId)}/chat/work_1-2`);
+    expect(locationFromHash(hashForLocation(loc))).toEqual(loc);
+    expect(hashForLocation({ ...loc, channelId: "general" })).toBe(`#/${encodeURIComponent(loc.roomId)}`);
+    expect(hashForLocation({ ...loc, tab: "board" })).toBe(`#/${encodeURIComponent(loc.roomId)}/board`);
+    for (const hash of ["#/r/chat/a%2Fb", "#/r/chat/%E0%A4%A", "#/global/chat/work", "#/r/chat/general"]) {
+      expect(locationFromHash(hash)?.channelId).toBeNull();
+    }
+  });
+
   it("parses a legacy room-only hash as that room's chat tab", () => {
-    expect(locationFromHash("#/my-team")).toEqual({ roomId: "my-team", tab: "chat", threadId: null });
+    expect(locationFromHash("#/my-team")).toEqual({ roomId: "my-team", tab: "chat", threadId: null, channelId: null });
   });
 
   it("returns null for an empty hash so the caller can fall back to the last view", () => {
@@ -80,8 +91,8 @@ describe("location ↔ URL hash", () => {
   });
 
   it("degrades an unknown tab segment to chat and drops threads outside board", () => {
-    expect(locationFromHash("#/r/bogus")).toEqual({ roomId: "r", tab: "chat", threadId: null });
-    expect(locationFromHash("#/r/calendar/t-1")).toEqual({ roomId: "r", tab: "calendar", threadId: null });
+    expect(locationFromHash("#/r/bogus")).toEqual({ roomId: "r", tab: "chat", threadId: null, channelId: null });
+    expect(locationFromHash("#/r/calendar/t-1")).toEqual({ roomId: "r", tab: "calendar", threadId: null, channelId: null });
   });
 });
 

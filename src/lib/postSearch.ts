@@ -18,6 +18,7 @@ export interface SearchHit {
   roomId: string;
   roomName: string;
   surface: PostSurface;
+  channelId?: string;
   /** Plain text around the first match, already truncated. Never markup. */
   snippet: string;
 }
@@ -115,6 +116,7 @@ export function searchPosts(
           roomId: room.id,
           roomName: room.name,
           surface,
+          ...(surface === "chat" && post.channel ? { channelId: post.channel } : {}),
           snippet: buildSnippet(matched, q),
         });
       }

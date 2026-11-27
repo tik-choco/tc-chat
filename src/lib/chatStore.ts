@@ -4,7 +4,11 @@ import { evidenceJournal } from "../escrow/journal";
 // concept of a room's message "history", so each peer keeps its own
 // per-room message index in localStorage, keyed by room id.
 
-import { GLOBAL_ROOM_ID, ROOM_TABS, type AppLocation, type RoomTab } from "./util";
+import {
+  DEFAULT_TEXT_CHANNEL_ID, GLOBAL_ROOM_ID, ROOM_TABS, isChannelId, roomSupportsChannels,
+  type AppLocation, type RoomTab,
+} from "./util";
+import { loadRoomChannelsStore, MAX_ROOM_CHANNELS } from "./roomChannelsStore";
 import type { PostEnc } from "../crypto/postCipher";
 
 // The global room is a wide-open public space, not a persistent chat log: it
@@ -80,6 +84,7 @@ export interface PostNode {
   id: string;
   roomId: string;
   surface: PostSurface;
+  channel?: string;
   parentId: string | null;
   fromId: string;
   fromName: string;
@@ -276,10 +281,49 @@ export function loadPosts(surface: PostSurface, roomId: string): PostNode[] {
   }));
 }
 
-function savePosts(surface: PostSurface, roomId: string, posts: PostNode[]) {
-  const trimmed =
-    posts.length > MAX_POSTS_PER_ROOM ? posts.slice(posts.length - MAX_POSTS_PER_ROOM) : posts;
-  // Posts trimmed off the front age out for good — prune their entries from
+function trimPosts(surface: PostSurface, roomId: string, posts: PostNode[]): PostNode[] {
+  if (posts.length <= MAX_POSTS_PER_ROOM && surface !== "chat") return posts;
+  if (surface !== "chat" || !roomSupportsChannels(roomId)) return posts.slice(-MAX_POSTS_PER_ROOM);
+  if (posts.length <= MAX_ROOM_CHANNELS) return posts;
+  const newestFirst = [...posts].reverse();
+  const channelFor = (post: PostNode) => post.channel ?? DEFAULT_TEXT_CHANNEL_ID;
+  const groups = new Set(newestFirst.map(channelFor));
+  let keptGroups = groups;
+  if (groups.size > MAX_ROOM_CHANNELS) {
+    // Valid ids can arrive before their channel records. Bound those groups
+    // too, reserving space for current text channels ahead of old/orphan ids.
+    const records = loadRoomChannelsStore()[roomId] ?? {};
+    keptGroups = new Set([
+      DEFAULT_TEXT_CHANNEL_ID,
+      ...Object.entries(records).filter(([, r]) => r.kind === "text" && !r.deleted).map(([id]) => id),
+    ]);
+    for (const id of groups) {
+      if (keptGroups.size >= MAX_ROOM_CHANNELS) break;
+      keptGroups.add(id);
+    }
+  }
+  const count = new Map<string, number>();
+  return newestFirst.filter((post) => {
+    const id = channelFor(post);
+    const seen = count.get(id) ?? 0;
+    if (!keptGroups.has(id) || seen >= MAX_POSTS_PER_ROOM) return false;
+    count.set(id, seen + 1);
+    return true;
+  }).reverse();
+}
+
+function savePosts(surface: PostSurface, roomId: string, posts: PostNode[]): PostNode[] {
+  const trimmed = trimPosts(surface, roomId, posts);
+  // Reactions are stored separately. Persist the list before pruning so a
+  // quota failure can't remove reactions from posts that remain on disk.
+  const bare = trimmed.map(({ reactions: _reactions, ...p }) => p);
+  try {
+    roomStorageSet(roomId, POSTS_KEY_PREFIX[surface] + roomId, JSON.stringify(bare));
+  } catch (error) {
+    console.warn(`tc-chat: failed to persist posts for room "${roomId}"`, error);
+    return trimmed;
+  }
+  // Posts trimmed out of any channel age out for good — prune their entries from
   // the room's reaction index too, or they'd accumulate forever as orphans
   // (ids are unique across chat/board, so this can't touch the other surface's
   // reactions; see the REACTIONS_KEY_PREFIX comment).
@@ -296,14 +340,7 @@ function savePosts(surface: PostSurface, roomId: string, posts: PostNode[]) {
     }
     if (changed) saveReactionIndex(roomId, index);
   }
-  // Reactions live in the shared reaction index; keep them out of the post blob
-  // so the two never drift or double-persist.
-  const bare = trimmed.map(({ reactions: _reactions, ...p }) => p);
-  try {
-    roomStorageSet(roomId, POSTS_KEY_PREFIX[surface] + roomId, JSON.stringify(bare));
-  } catch (error) {
-    console.warn(`tc-chat: failed to persist posts for room "${roomId}"`, error);
-  }
+  return trimmed;
 }
 
 /**
@@ -348,8 +385,7 @@ export function appendPost(node: PostNode): PostNode[] {
     if (!isRepairUpgrade(posts[existingIndex], node)) return posts;
     const repaired = [...posts];
     repaired[existingIndex] = { ...node, reactions: posts[existingIndex].reactions };
-    savePosts(node.surface, node.roomId, repaired);
-    return repaired;
+    return savePosts(node.surface, node.roomId, repaired);
   }
   // A delete for this id may have already landed while this post was still
   // hydrating; consume the pending entry either way so it can't pile up.
@@ -370,8 +406,7 @@ export function appendPost(node: PostNode): PostNode[] {
     }
   }
   const next = [...posts, toInsert].sort((a, b) => a.timestamp - b.timestamp);
-  savePosts(node.surface, node.roomId, next);
-  return next;
+  return savePosts(node.surface, node.roomId, next);
 }
 
 /**
@@ -724,7 +759,9 @@ export function loadLastView(): AppLocation | null {
       ? (parsed.tab as RoomTab)
       : "chat";
     const threadId = typeof parsed.threadId === "string" && parsed.threadId ? parsed.threadId : null;
-    return { roomId: parsed.roomId, tab, threadId };
+    const channelId = roomSupportsChannels(parsed.roomId) && isChannelId(parsed.channelId) &&
+      parsed.channelId !== DEFAULT_TEXT_CHANNEL_ID ? parsed.channelId : null;
+    return { roomId: parsed.roomId, tab, threadId, channelId };
   } catch {
     return null;
   }

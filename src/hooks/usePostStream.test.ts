@@ -13,7 +13,7 @@ type EventListener = (
   fromId: string,
   payload: unknown,
   roomId?: string,
-) => void;
+) => void | Promise<void>;
 
 const sendMessage = vi.fn();
 const storage_add = vi.fn(async (_name: string, _bytes: Uint8Array) => "cid-new");
@@ -50,7 +50,7 @@ vi.mock("../lib/mistClient", async () => ({
   ...await vi.importActual<typeof import('@tik-choco/mistlib-web')>('@tik-choco/mistlib-web'),
   getNode: vi.fn(async () => ({ nodeId: "self-id", sendMessage })),
   subscribeEvent: vi.fn((listener: EventListener) => {
-    eventListener = listener;
+    eventListener = (event, fromId, payload, roomId = "room-1") => listener(event, fromId, payload, roomId);
     return () => {
       eventListener = null;
     };
@@ -273,6 +273,46 @@ describe("usePostStream", () => {
     expect(result.current.nodes[0].fromName).toBe("Bob");
     expect(result.current.nodes[0].title).toBe("Designer wanted");
     expect(result.current.nodes[0].enc).toBeUndefined();
+  });
+
+  it("signs a chat channel and round-trips it through receipt", async () => {
+    const sender = renderHook(() => usePostStream("room-1", "chat", "Alice"));
+    await act(async () => {
+      await sender.result.current.createPost({ parentId: null, kind: "text", text: "Hello", channel: "planning" });
+      await sender.result.current.createPost({ parentId: null, kind: "text", text: "Default", channel: "general" });
+    });
+    const [, wire] = sendMessage.mock.calls[0];
+    expect(wire.channel).toBe("planning");
+    expect(sendMessage.mock.calls[1][1]).not.toHaveProperty("channel");
+    expect(await verifyWire(wire)).toBe(true);
+    expect(await verifyWire({ ...wire, channel: "another" })).toBe(false);
+    storedBytes = storage_add.mock.calls[0][1];
+    sender.unmount();
+    localStorage.removeItem("tc-chat:messages:room-1");
+    const receiver = renderHook(() => usePostStream("room-1", "chat", "Bob"));
+    await act(async () => { await eventListener?.(EVENT_RAW, "peer", wire, "room-1"); });
+    expect(receiver.result.current.nodes[0]).toMatchObject({ channel: "planning", text: "Hello" });
+    expect(loadPosts("chat", "room-1")[0].channel).toBe("planning");
+  });
+
+  it("drops signed chat posts with malformed channel ids or without the matching arrival room", async () => {
+    const peer = await createRemotePeer();
+    const { result } = renderHook(() => usePostStream("room-1", "chat", "Alice"));
+    const post = {
+      type: "tc-chat:post", surface: "chat", roomId: "room-1", parentId: null,
+      fromId: peer.did, fromName: "Bob", timestamp: 1, kind: "media", cid: "body",
+    };
+    await act(async () => {
+      for (const [id, channel, arrivalRoom] of [
+        ["invalid", "bad/slash", "room-1"], ["long", "x".repeat(65), "room-1"],
+        ["number", 1, "room-1"], ["wrong-room", "work", "elsewhere"], ["no-room", "work", ""],
+      ] as const) {
+        const fields = { ...post, id, channel };
+        await eventListener?.(EVENT_RAW, "peer", { ...fields, signature: await peer.sign(fields) }, arrivalRoom);
+      }
+    });
+    expect(result.current.nodes).toEqual([]);
+    expect(loadWireLog("room-1")).toEqual([]);
   });
 
   it("round-trips an encrypted structured post: wire carries enc, hydrate decrypts the body", async () => {

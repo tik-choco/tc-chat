@@ -37,7 +37,7 @@ import { ensureDidIdentity } from "../crypto/didIdentity";
 import { signWireFields, verifyWire } from "../lib/wireSign";
 import type { TcStorageFileEntry } from "../interop/tcStorageFiles";
 import { resolveTcStorageFileContent } from "../interop/tcStorageContent";
-import { newId } from "../lib/util";
+import { DEFAULT_TEXT_CHANNEL_ID, isChannelId, newId, roomSupportsChannels } from "../lib/util";
 import {
   generatePostEnc,
   encryptPostBytes,
@@ -57,6 +57,7 @@ const ENC_STORAGE_NAME = "enc.bin";
 interface PostWire extends Record<string, unknown> {
   type: "tc-chat:post";
   surface: PostSurface;
+  channel?: string;
   id: string;
   parentId: string | null;
   fromId: string;
@@ -129,6 +130,7 @@ interface PostBody {
 }
 
 export interface CreatePostInput {
+  channel?: string;
   parentId: string | null;
   kind: PostKind;
   title?: string;
@@ -150,6 +152,8 @@ function structuredKind(kind: PostKind): boolean {
 
 export function usePostStream(roomId: string | null, surface: PostSurface, localName: string) {
   const [nodes, setNodes] = useState<PostNode[]>([]);
+  const activeStream = useRef({ roomId, surface });
+  activeStream.current = { roomId, surface };
   const localNameRef = useRef(localName);
   localNameRef.current = localName;
   // Muting has two halves (see muteStore.ts). This is the reversible one:
@@ -186,7 +190,9 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
         // A muted peer's post is dropped outright — not stored, not logged for
         // replay, not fetched from the swarm. Checked after the signature so
         // `fromId` is known to belong to whoever signed the wire.
-        if (isMuted(wire.fromId)) return;
+        if (cancelled || isMuted(wire.fromId)) return;
+        if (wire.channel !== undefined &&
+            (surface !== "chat" || !roomSupportsChannels(roomId) || !isChannelId(wire.channel))) return;
         appendWireLog(roomId!, wire);
         const identity = await ensureDidIdentity();
         // wire.enc is untrusted input off the wire — validate its shape
@@ -233,6 +239,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
             id: wire.id,
             roomId: roomId!,
             surface,
+            channel: wire.channel,
             parentId: wire.parentId,
             fromId: wire.fromId,
             fromName: wire.fromId === identity.did ? "自分" : wire.fromName,
@@ -404,7 +411,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
 
     const unsubscribe = subscribeEvent((eventType, _fromId, payload, evtRoomId) => {
       if (!isRawEvent(eventType)) return;
-      if (evtRoomId && evtRoomId !== channelId) return; // not this room's traffic
+      if (evtRoomId !== channelId) return; // not this room's traffic
       const decoded = decodeRawPayload(payload) as
         | PostWire
         | ReactionWire
@@ -436,6 +443,12 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       unsubscribe();
     };
   }, [roomId, surface]);
+
+  function channelFields(channel: string | undefined) {
+    // Older peers ignore this signed field and show all posts in one stream.
+    return surface === "chat" && roomSupportsChannels(roomId) && isChannelId(channel) &&
+      channel !== DEFAULT_TEXT_CHANNEL_ID ? { channel } : {};
+  }
 
   /** Text / project / event posts and comments (a structured JSON body). */
   async function createPost(input: CreatePostInput) {
@@ -478,6 +491,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       surface,
       id,
       parentId: input.parentId,
+      ...channelFields(input.channel),
       fromId: identity.did,
       fromName: localNameRef.current,
       timestamp,
@@ -491,6 +505,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       roomId,
       surface,
       parentId: input.parentId,
+      ...channelFields(input.channel),
       fromId: identity.did,
       fromName: "自分",
       timestamp,
@@ -502,7 +517,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
   }
 
   /** A freshly uploaded media file (its bytes become the CID body). */
-  async function createMedia(file: File) {
+  async function createMedia(file: File, channel?: string) {
     if (!roomId) return;
     const identity = await ensureDidIdentity();
     const id = newId();
@@ -522,6 +537,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       surface,
       id,
       parentId: null,
+      ...channelFields(channel),
       fromId: identity.did,
       fromName: localNameRef.current,
       timestamp,
@@ -536,6 +552,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       roomId,
       surface,
       parentId: null,
+      ...channelFields(channel),
       fromId: identity.did,
       fromName: "自分",
       timestamp,
@@ -555,7 +572,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
    * decryption boundary: everyone in the room gets viewable content. Throws
    * when no local key opens the envelope (the caller surfaces the failure).
    */
-  async function createStoredFile(entry: TcStorageFileEntry) {
+  async function createStoredFile(entry: TcStorageFileEntry, channel?: string) {
     if (!roomId) return;
     const identity = await ensureDidIdentity();
     const { bytes, mimeType } = await resolveTcStorageFileContent(entry);
@@ -576,6 +593,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       surface,
       id,
       parentId: null,
+      ...channelFields(channel),
       fromId: identity.did,
       fromName: localNameRef.current,
       timestamp,
@@ -590,6 +608,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       roomId,
       surface,
       parentId: null,
+      ...channelFields(channel),
       fromId: identity.did,
       fromName: "自分",
       timestamp,
@@ -600,12 +619,20 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     });
   }
 
+  function refreshPublishedNodes(next?: PostNode[]) {
+    // A send started before switching rooms can finish afterward. Save it
+    // under its original room and channel without replacing the live view.
+    if (roomId && activeStream.current.roomId === roomId && activeStream.current.surface === surface) {
+      setNodes(next ?? loadPosts(surface, roomId));
+    }
+  }
+
   async function publishPost(wire: PostWire, optimistic: Omit<PostNode, "reactions">) {
     const node = await getNode();
     // Room-scoped so the wire only reaches peers in this room's swarm.
     node.sendMessage(null, wire, DELIVERY_RELIABLE, roomId!);
     appendWireLog(roomId!, wire);
-    setNodes(appendPost({ ...optimistic, reactions: [] }));
+    refreshPublishedNodes(appendPost({ ...optimistic, reactions: [] }));
   }
 
   async function toggleReaction(targetId: string, emoji: string) {
@@ -634,7 +661,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     appendWireLog(roomId, wire);
     applyReaction(roomId, targetId, { emoji, fromId: identity.did, fromName: "自分" }, op,
       { timestamp: wire.timestamp, id: wire.id });
-    setNodes(loadPosts(surface, roomId));
+    refreshPublishedNodes();
   }
 
   /**
@@ -755,7 +782,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       thumbMimeType: body.thumbMimeType,
       capacity: body.capacity,
     });
-    setNodes(loadPosts(surface, roomId));
+    refreshPublishedNodes();
   }
 
   /** Tombstones the local author's OWN post (any kind) and broadcasts it. */
@@ -780,7 +807,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     appendWireLog(roomId, wire);
     applyPostDelete(surface, roomId, targetId, identity.did);
     void releasePost(roomId, targetId);
-    setNodes(loadPosts(surface, roomId));
+    refreshPublishedNodes();
   }
 
   // Hide a muted peer's already-stored posts. Kept out of `nodes`' own state so

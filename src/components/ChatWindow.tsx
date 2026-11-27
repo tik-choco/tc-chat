@@ -18,7 +18,7 @@ import type { useVoiceChat } from "../hooks/useVoiceChat";
 import type { useScreenShare } from "../hooks/useScreenShare";
 import type { useVideoCall } from "../hooks/useVideoCall";
 import { loadMediaCaution, saveMediaCaution } from "../lib/chatStore";
-import { GLOBAL_ROOM_ID } from "../lib/util";
+import { DEFAULT_TEXT_CHANNEL_ID, GLOBAL_ROOM_ID } from "../lib/util";
 import { useT, type TFunc } from "../lib/i18n";
 
 // How long a jumped-to message stays visually flashed (see chat.css's
@@ -69,6 +69,9 @@ export function dateDividerLabel(timestamp: number, t: TFunc): string {
 export function ChatWindow(props: {
   roomId: string;
   roomName: string;
+  channelId?: string;
+  channelName?: string;
+  channelReadOnly?: boolean;
   /** The room's SHARED icon (mistlib storage CID), synced to everyone via useRoomMeta. */
   roomIconCid?: string;
   /** True when the active room is a friend's auto-derived DM room. */
@@ -103,16 +106,22 @@ export function ChatWindow(props: {
   /** Open this room's invite share sheet — omitted where an invite makes no sense (global, DMs). */
   onInvite?: () => void;
   voice: ReturnType<typeof useVoiceChat>;
+  voiceChannelName?: string;
+  joinVoiceChannel?: string;
+  remoteVoiceCount?: number;
   screenShare: ReturnType<typeof useScreenShare>;
   videoCall: ReturnType<typeof useVideoCall>;
 }) {
   const {
     roomId,
     roomName,
+    channelId = DEFAULT_TEXT_CHANNEL_ID,
+    channelName,
+    channelReadOnly,
     roomIconCid,
     isDm,
     localNodeId,
-    messages,
+    messages: roomMessages,
     ready,
     chatDisplay,
     directory,
@@ -131,10 +140,16 @@ export function ChatWindow(props: {
     onEditRoomIdentity,
     onInvite,
     voice,
+    voiceChannelName,
+    joinVoiceChannel,
+    remoteVoiceCount = 0,
     screenShare,
     videoCall,
   } = props;
   const t = useT();
+  const messages = useMemo(() => roomMessages.filter(
+    (message) => message.roomId === roomId && (message.channel ?? DEFAULT_TEXT_CHANNEL_ID) === channelId,
+  ), [roomMessages, roomId, channelId]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // Gates both camera and screen-share starts behind MediaCautionDialog (see
   // that component and loadMediaCaution/saveMediaCaution in chatStore.ts).
@@ -155,7 +170,7 @@ export function ChatWindow(props: {
   useEffect(() => {
     setReplyToId(null);
     setFlashId(null);
-  }, [roomId]);
+  }, [roomId, channelId]);
 
   useEffect(
     () => () => {
@@ -171,7 +186,7 @@ export function ChatWindow(props: {
   const replyTarget = replyToId ? messagesById.get(replyToId) : undefined;
 
   function handleSendText(text: string) {
-    onSendText(text, replyToId);
+    onSendText(text, replyTarget?.id ?? null);
     setReplyToId(null);
   }
 
@@ -192,7 +207,7 @@ export function ChatWindow(props: {
     // joined. Stopping the camera later only turns it off -- it does not
     // leave voice (see the videoCall.stop wiring below). Leaving the call
     // (leaveCall, below) is the one that also turns the camera off.
-    if (!voice.joined) voice.join();
+    if (!voice.joined) void voice.join(joinVoiceChannel);
     videoCall.start();
   }
 
@@ -223,7 +238,7 @@ export function ChatWindow(props: {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages.length]);
+  }, [messages.length, roomId, channelId]);
 
   // The room's maximizable media (images/videos), in message order — this is
   // the gallery the Lightbox pages through. Opening is tracked by the target
@@ -263,6 +278,7 @@ export function ChatWindow(props: {
             <Hash size={18} class="topbar-hash" />
           )}
           <h2>{roomName}</h2>
+          {channelName && <span class="topbar-channel" title={channelName}># {channelName}</span>}
           {onEditRoomIdentity && (
             <button
               type="button"
@@ -309,10 +325,11 @@ export function ChatWindow(props: {
               roomId={roomId}
               joined={voice.joined}
               muted={voice.muted}
-              remoteVoiceCount={new Set(voice.remoteTracks.map((t) => t.fromId)).size}
+              remoteVoiceCount={remoteVoiceCount}
+              channelName={voiceChannelName}
               cameraOn={videoCall.on}
               sharing={screenShare.sharing}
-              onJoin={voice.join}
+              onJoin={() => void voice.join(joinVoiceChannel)}
               onLeave={leaveCall}
               onToggleMute={voice.toggleMute}
               onCameraStart={() => requestCaution("camera")}
@@ -338,6 +355,8 @@ export function ChatWindow(props: {
           onOpenProfile={onOpenProfile}
         />
       )}
+
+      {voice.error && <p class="channel-error chat-voice-error" role="alert">{t("channels.joinFailed")}</p>}
 
       <div class="chat-scroll" ref={scrollRef}>
         <RemoteScreenStage tracks={screenShare.remoteTracks} />
@@ -408,7 +427,9 @@ export function ChatWindow(props: {
 
       <MessageInput
         roomId={roomId}
-        disabled={!ready}
+        disabled={!ready || !!channelReadOnly}
+        placeholder={channelReadOnly ? t("channels.readOnly") :
+          ready && channelName ? t("channels.composer", { name: channelName }) : undefined}
         onTyping={onTyping}
         onSendText={handleSendText}
         onSendFile={onSendFile}

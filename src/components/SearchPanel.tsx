@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Search, X } from "lucide-preact";
 import type { PostSurface } from "../lib/chatStore";
 import { searchPosts, type SearchHit, type SearchScopeRoom } from "../lib/postSearch";
+import { channelFallbackName, loadRoomChannelsStore } from "../lib/roomChannelsStore";
 import { useT } from "../lib/i18n";
 
 // Maps each surface to the i18n key for its tab label — kept here rather than
@@ -30,12 +31,13 @@ function formatHitTimestamp(ts: number): string {
  */
 export function SearchPanel(props: {
   rooms: SearchScopeRoom[];
-  onJump: (roomId: string, surface: PostSurface, postId: string) => void;
+  onJump: (roomId: string, surface: PostSurface, postId: string, channelId?: string) => void;
   onClose: () => void;
 }) {
   const { rooms, onJump, onClose } = props;
   const t = useT();
   const [query, setQuery] = useState("");
+  const [channels] = useState(loadRoomChannelsStore);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -55,7 +57,7 @@ export function SearchPanel(props: {
   const hits = useMemo<SearchHit[]>(() => searchPosts(query, rooms), [query, rooms]);
 
   function handleJump(hit: SearchHit) {
-    onJump(hit.roomId, hit.surface, hit.post.id);
+    onJump(hit.roomId, hit.surface, hit.post.id, hit.channelId);
     onClose();
   }
 
@@ -100,6 +102,12 @@ export function SearchPanel(props: {
                     <div class="search-result-meta">
                       <span class="search-result-room">{hit.roomName}</span>
                       <span class="search-result-surface">{t(SURFACE_LABEL_KEY[hit.surface])}</span>
+                      {hit.channelId && (
+                        <span class="search-result-surface">
+                          {Object.hasOwn(channels, hit.roomId) && Object.hasOwn(channels[hit.roomId], hit.channelId)
+                            ? channels[hit.roomId][hit.channelId].name : channelFallbackName(hit.channelId)}
+                        </span>
+                      )}
                       <span class="search-result-author">{hit.post.fromName}</span>
                       <span class="search-result-time">{formatHitTimestamp(hit.post.timestamp)}</span>
                     </div>

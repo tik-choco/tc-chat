@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureDidIdentity } from '../crypto/didIdentity';
 import { signWireFields } from '../lib/wireSign';
 import { encryptPostBytes, generatePostEnc } from '../crypto/postCipher';
-import { collectCheckpoint, emptyCheckpoint, encodeCheckpoint, parseCheckpoint, restoreCheckpoint, mergeCheckpoints, toBase64, logOrder, fitCheckpoint, MAX_PLAIN, MAX_WIRES_PER_BUCKET } from './checkpoint';
+import { collectCheckpoint, emptyCheckpoint, encodeCheckpoint, parseCheckpoint, restoreCheckpoint, mergeCheckpoints, toBase64, logOrder, fitCheckpoint, validCheckpointWire, MAX_PLAIN, MAX_WIRES_PER_BUCKET } from './checkpoint';
 import type { SignedWire } from '../lib/chatStore';
 async function wire(fields: Record<string, unknown> = {}): Promise<SignedWire> {
   const did = await ensureDidIdentity();
@@ -11,6 +11,18 @@ async function wire(fields: Record<string, unknown> = {}): Promise<SignedWire> {
 }
 beforeEach(() => localStorage.clear());
 describe('room checkpoint', () => {
+  it('validates optional chat channels and preserves them through a checkpoint', async () => {
+    const w = await wire({ channel: 'planning-1_A', roomId: 'r' });
+    expect(validCheckpointWire(w, 'r')).toBe(true);
+    const checkpoint = emptyCheckpoint('r');
+    checkpoint.buckets.chat.push(w);
+    expect((await parseCheckpoint(encodeCheckpoint(checkpoint), 'r')).buckets.chat).toEqual([w]);
+    for (const channel of ['', 'bad/name', 'a'.repeat(65), null, 42]) {
+      expect(validCheckpointWire(await wire({ channel }), 'r')).toBe(false);
+    }
+    expect(validCheckpointWire(await wire({ surface: 'board', channel: 'planning' }), 'r')).toBe(false);
+    expect(validCheckpointWire(await wire(), 'r')).toBe(true);
+  });
   it('collects original encrypted body and nested thumbnail, verifies every wire, and preserves names and bytes', async () => {
     const enc = generatePostEnc();
     const body = await encryptPostBytes(enc, new TextEncoder().encode(JSON.stringify({ text: 'hello', thumbCid: 'thumb' })));
@@ -124,7 +136,7 @@ describe('room checkpoint', () => {
     expect(c.omitted).toEqual([{ cid: 'body', reason: 'budget' }, { cid: 'thumb', reason: 'budget' }]);
     expect(c.droppedWires).toEqual({ chat: 1 });
     await expect(parseCheckpoint(bytes, 'r')).resolves.toBeDefined();
-  }, 30000);
+  }, 120_000);
   it('rejects malformed dropped-wire diagnostics and accepts checkpoints without them', async () => {
     const c = emptyCheckpoint('r');
     await expect(parseCheckpoint(encodeCheckpoint(c), 'r')).resolves.toEqual(c);

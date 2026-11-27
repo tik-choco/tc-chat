@@ -9,17 +9,24 @@ import {
   Trash2,
   Maximize2,
   Lock,
+  DatabaseBackup,
   X,
 } from "lucide-preact";
 import type { PersonalNote } from "../lib/personalNotesStore";
 import type { PersonalNotesError } from "../hooks/usePersonalNotes";
 import { resolveStorageUrl, invalidateStorageUrl } from "../lib/mediaUrl";
+import { storage_is_pinned } from "../lib/mistClient";
 import { formatBytes, formatTime } from "../lib/util";
 import { useT } from "../lib/i18n";
 import { MarkdownView } from "./MarkdownView";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Lightbox, type LightboxItem } from "./Lightbox";
 import { needsDateDivider, dateDividerLabel } from "./ChatWindow";
+
+async function resolvePersonalAttachment(cid: string, enc: PersonalNote["enc"]): Promise<string> {
+  if (!await storage_is_pinned(cid)) throw new Error("Personal attachment is unavailable");
+  return resolveStorageUrl(cid, enc);
+}
 
 /**
  * Renders one note's pinned, encrypted attachment. Same resolve/retry shape as
@@ -40,7 +47,7 @@ function NoteAttachment(props: { note: PersonalNote; onMaximize: (id: string) =>
     let cancelled = false;
     setUrl(null);
     setError(false);
-    resolveStorageUrl(cid, note.enc)
+    resolvePersonalAttachment(cid, note.enc)
       .then((u) => !cancelled && setUrl(u))
       .catch(() => !cancelled && setError(true));
     return () => {
@@ -53,7 +60,7 @@ function NoteAttachment(props: { note: PersonalNote; onMaximize: (id: string) =>
     invalidateStorageUrl(cid);
     setError(false);
     setUrl(null);
-    resolveStorageUrl(cid, note.enc)
+    resolvePersonalAttachment(cid, note.enc)
       .then(setUrl)
       .catch(() => setError(true));
   }
@@ -210,6 +217,9 @@ export function PersonalChat(props: {
   onDismissError: () => void;
   /** Mobile only: opens the off-canvas sidebar drawer (mirrors RoomContent). */
   onOpenSidebar: () => void;
+  onOpenVault?: () => void;
+  /** Personal vault status, shown as a dot on the vault button. */
+  vaultStatus?: string;
   onAddText: (text: string) => void;
   onAddAttachment: (file: File) => void;
   onEditNote: (id: string, text: string) => void;
@@ -221,6 +231,8 @@ export function PersonalChat(props: {
     error,
     onDismissError,
     onOpenSidebar,
+    onOpenVault,
+    vaultStatus,
     onAddText,
     onAddAttachment,
     onEditNote,
@@ -230,6 +242,7 @@ export function PersonalChat(props: {
   const [draft, setDraft] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [pinnedMedia, setPinnedMedia] = useState<LightboxItem[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -267,7 +280,20 @@ export function PersonalChat(props: {
         })),
     [notes],
   );
-  const lightboxIndex = lightboxId ? mediaItems.findIndex((m) => m.key === lightboxId) : -1;
+  const lightboxOpen = lightboxId !== null;
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    let cancelled = false;
+    void Promise.all(mediaItems.map(async (item) => {
+      if (!item.cid) return null;
+      return await storage_is_pinned(item.cid).catch(() => false) ? item : null;
+    })).then((items) => {
+      if (!cancelled) setPinnedMedia(items.filter((item) => item !== null));
+    });
+    return () => { cancelled = true; };
+  }, [lightboxOpen, mediaItems]);
+  const lightboxItems = pinnedMedia.filter((item) => mediaItems.includes(item));
+  const lightboxIndex = lightboxId ? lightboxItems.findIndex((m) => m.key === lightboxId) : -1;
 
   function submit(e: JSX.TargetedEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -310,9 +336,16 @@ export function PersonalChat(props: {
         <span class="personal-header-text">
           <span class="personal-title">{t("personal.title")}</span>
           <span class="personal-subtitle">
-            <Lock size={11} aria-hidden="true" /> {t("personal.subtitle")}
+            <Lock size={11} aria-hidden="true" /> {t(onOpenVault ? "vault.notesSubtitle" : "personal.subtitle")}
           </span>
         </span>
+        {onOpenVault && (
+          <button type="button" class="icon-btn personal-vault-button" title={t("vault.title")}
+            aria-label={t("vault.title")} onClick={onOpenVault}>
+            <DatabaseBackup size={18} aria-hidden="true" />
+            {vaultStatus && <span class={`vault-dot vault-dot--${vaultStatus}`} aria-hidden="true" />}
+          </button>
+        )}
       </header>
 
       {errorMessage && (
@@ -414,9 +447,9 @@ export function PersonalChat(props: {
 
       {lightboxId && lightboxIndex >= 0 && (
         <Lightbox
-          items={mediaItems}
+          items={lightboxItems}
           index={lightboxIndex}
-          onIndexChange={(i) => setLightboxId(mediaItems[i].key)}
+          onIndexChange={(i) => setLightboxId(lightboxItems[i].key)}
           onClose={() => setLightboxId(null)}
         />
       )}

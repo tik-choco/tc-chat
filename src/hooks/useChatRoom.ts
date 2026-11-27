@@ -11,15 +11,17 @@ import type { TcStorageFileEntry } from "../interop/tcStorageFiles";
 export type RoomStatus = "idle" | "joining" | "joined" | "error";
 
 export function useChatRoom(roomId: string | null, localName: string) {
-  const [status, setStatus] = useState<RoomStatus>("idle");
+  const [joinState, setJoinState] = useState<{ roomId: string; status: RoomStatus } | null>(null);
+  const status: RoomStatus = !roomId ? "idle" :
+    joinState?.roomId === roomId ? joinState.status : "joining";
 
   useEffect(() => {
     if (!roomId) {
-      setStatus("idle");
+      setJoinState(null);
       return;
     }
     let cancelled = false;
-    setStatus("joining");
+    setJoinState({ roomId, status: "joining" });
     (async () => {
       try {
         await getNode();
@@ -39,10 +41,10 @@ export function useChatRoom(roomId: string | null, localName: string) {
         // A session lease shares ownership with escrow, even when escrow joined first.
         await joinAppRoom(roomId);
         if (cancelled) return;
-        setStatus("joined");
+        setJoinState({ roomId, status: "joined" });
       } catch (err) {
         console.error("failed to join room", err);
-        if (!cancelled) setStatus("error");
+        if (!cancelled) setJoinState({ roomId, status: "error" });
       }
     })();
     return () => {
@@ -68,14 +70,14 @@ export function useChatRoom(roomId: string | null, localName: string) {
   // wire-protocol change at all. An older tc-chat peer or the Rust CLI bot
   // (cli/) that doesn't know about "replies" just renders it as a normal
   // flat top-level message; parentId is metadata they're free to ignore.
-  const sendText = (text: string, parentId?: string | null) =>
-    createPost({ parentId: parentId ?? null, kind: "text", text });
-  const sendFile = (file: File) => createMedia(file);
+  const sendText = (text: string, parentId?: string | null, channel?: string) =>
+    createPost({ parentId: parentId ?? null, kind: "text", text, channel });
+  const sendFile = (file: File, channel?: string) => createMedia(file, channel);
   // Fire-and-forget from MessageInput; a stored file whose tc-storage envelope
   // no local key opens rejects (see createStoredFile) — log instead of leaving
   // an unhandled rejection.
-  const sendStoredFile = (entry: TcStorageFileEntry) =>
-    createStoredFile(entry).catch((err) => console.error("failed to attach stored file", err));
+  const sendStoredFile = (entry: TcStorageFileEntry, channel?: string) =>
+    createStoredFile(entry, channel).catch((err) => console.error("failed to attach stored file", err));
   const editMessage = (id: string, text: string) => editPost(id, { text });
   const deleteMessage = (id: string) => deletePost(id);
 

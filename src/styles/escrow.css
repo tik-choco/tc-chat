@@ -9,3 +9,55 @@
 }
 .escrow-panel [role="status"] { margin-top: 1rem; }
 .escrow-panel .profile-hint { overflow-wrap: anywhere; }
+
+/* Room tab bar entry point: an icon button pinned to the far end. */
+.room-vault-btn {
+  margin-left: auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted, var(--text));
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  margin-bottom: 0.35rem;
+}
+.room-vault-btn:hover { background: var(--accent-bg); color: var(--text); }
+.vault-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text-muted, #999);
+  flex-shrink: 0;
+}
+.vault-dot--saved,
+.vault-dot--ready { background: #2f9e44; }
+.vault-dot--saving,
+.vault-dot--restoring { background: var(--accent); }
+.vault-dot--saved-with-omissions { background: #e8a317; }
+.vault-dot--error { background: #e03131; }
+.vault-dot--off { background: transparent; border: 1px solid var(--border); }
+@media (max-width: 640px) {
+  .room-vault-btn .btn-label { display: none; }
+  .room-vault-btn { padding: 0.35rem 0.5rem; }
+}
+
+.escrow-panel .escrow-intro { font-size: 0.9rem; margin: 0 0 1rem; color: var(--text-muted, inherit); line-height: 1.55; }
+.escrow-panel .escrow-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  margin: 1rem 0 0.5rem;
+}
+.escrow-panel .escrow-status .vault-dot { width: 0.6rem; height: 0.6rem; }
+.escrow-panel .escrow-copy-row { display: flex; gap: 0.5rem; align-items: center; }
+.escrow-panel .escrow-copy-row input { flex: 1; min-width: 0; font-family: var(--font-mono, monospace); font-size: 0.85rem; }
+.escrow-panel .escrow-meta { margin: 0.25rem 0; font-size: 0.88rem; }

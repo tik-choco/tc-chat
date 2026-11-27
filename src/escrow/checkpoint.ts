@@ -1,6 +1,7 @@
 import type { SignedWire } from '../lib/chatStore';
 import { verifyWire } from '../lib/wireSign';
 import { decryptPostBytes, isPostEnc } from '../crypto/postCipher';
+import { isChannelId } from '../lib/util';
 import { eligibleRoom, parseConfig, newerConfig } from './config';
 import type { EscrowConfig } from './config';
 import { sha256, utf8, gzip, supportsGzip } from './crypto';
@@ -30,7 +31,8 @@ export function validCheckpointWire(w: unknown, room: string): w is SignedWire {
   if (w.type === 'tc-chat:post-delete') return text(w.targetId, 128);
   if (w.type !== 'tc-chat:post' && w.type !== 'tc-chat:post-edit' || !text(w.cid, 256) || w.enc !== undefined && !isPostEnc(w.enc)) return false;
   if (w.type === 'tc-chat:post-edit') return text(w.targetId, 128);
-  return ['text', 'project', 'event', 'media', 'file'].includes(w.kind as string) &&
+  return (w.channel === undefined || w.surface === 'chat' && isChannelId(w.channel)) &&
+    ['text', 'project', 'event', 'media', 'file'].includes(w.kind as string) &&
     (w.parentId === null || text(w.parentId, 128)) &&
     (w.fileSize === undefined || Number.isSafeInteger(w.fileSize) && (w.fileSize as number) >= 0) &&
     (w.fileName === undefined || text(w.fileName)) && (w.mimeType === undefined || typeof w.mimeType === 'string');

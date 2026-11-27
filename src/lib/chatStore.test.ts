@@ -53,6 +53,36 @@ describe("chatStore", () => {
     expect(messages[1].text).toBe("second");
   });
 
+  it("trims each chat channel independently and only prunes evicted posts' reactions", () => {
+    const roomId = "channels";
+    const busy = Array.from({ length: 500 }, (_, i) =>
+      post({ roomId, surface: "chat", channel: "busy", id: `busy-${i}`, timestamp: 2 + i }),
+    );
+    const quiet = post({ roomId, surface: "chat", channel: "quiet", id: "quiet", timestamp: 1 });
+    const general = post({ roomId, surface: "chat", id: "general-post", timestamp: 0 });
+    localStorage.setItem("tc-chat:messages:" + roomId, JSON.stringify([general, quiet, ...busy]));
+    for (const id of ["quiet", "busy-0", "busy-1", "board-post"]) {
+      applyReaction(roomId, id, { emoji: "👍", fromId: "peer", fromName: "Peer" }, "add");
+    }
+    const result = appendPost(post({ roomId, surface: "chat", channel: "busy", id: "new", timestamp: 1000 }));
+    expect(result.map(({ id }) => id)).toEqual(["general-post", "quiet", ...busy.slice(1).map(({ id }) => id), "new"]);
+    expect(loadPosts("chat", roomId).find(({ id }) => id === "quiet")?.reactions).toHaveLength(1);
+    const reactionStore = JSON.parse(localStorage.getItem("tc-chat:reactions:" + roomId)!);
+    expect(Object.keys(reactionStore.reactions).sort()).toEqual(["board-post", "busy-1", "quiet"]);
+  });
+
+  it("bounds stored chat groups even when posts arrive before registry records", () => {
+    const roomId = "orphan-groups";
+    appendPost(post({ roomId, surface: "chat", id: "general-post" }));
+    for (let i = 0; i < 40; i++) {
+      appendPost(post({ roomId, surface: "chat", channel: `c-${i}`, id: `p-${i}`, timestamp: 101 + i }));
+    }
+    const posts = loadPosts("chat", roomId);
+    expect(posts).toHaveLength(32);
+    expect(posts[0].id).toBe("general-post");
+    expect(posts.at(-1)?.channel).toBe("c-39");
+  });
+
   it("keeps the chat, board and calendar surfaces separate even in the same room", () => {
     appendPost(post({ id: "c1", roomId: "r1", surface: "chat", text: "chat msg" }));
     appendPost(post({ id: "b1", roomId: "r1", surface: "board", text: "board post" }));
@@ -607,11 +637,11 @@ describe("chatStore", () => {
   });
 
   it("last view round-trips through localStorage", () => {
-    saveLastView({ roomId: "my-team", tab: "board", threadId: "t-1" });
-    expect(loadLastView()).toEqual({ roomId: "my-team", tab: "board", threadId: "t-1" });
+    saveLastView({ roomId: "my-team", tab: "board", threadId: "t-1", channelId: "planning" });
+    expect(loadLastView()).toEqual({ roomId: "my-team", tab: "board", threadId: "t-1", channelId: "planning" });
 
-    saveLastView({ roomId: "global", tab: "chat", threadId: null });
-    expect(loadLastView()).toEqual({ roomId: "global", tab: "chat", threadId: null });
+    saveLastView({ roomId: "global", tab: "chat", threadId: null, channelId: null });
+    expect(loadLastView()).toEqual({ roomId: "global", tab: "chat", threadId: null, channelId: null });
   });
 
   it("last view is null when unset and survives garbage or partial records", () => {
@@ -629,7 +659,7 @@ describe("chatStore", () => {
       "tc-chat:last-view",
       JSON.stringify({ roomId: "r", tab: "bogus", threadId: 7 }),
     );
-    expect(loadLastView()).toEqual({ roomId: "r", tab: "chat", threadId: null });
+    expect(loadLastView()).toEqual({ roomId: "r", tab: "chat", threadId: null, channelId: null });
   });
 
   describe("the global room is ephemeral", () => {

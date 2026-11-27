@@ -21,6 +21,7 @@ const DRAFT_SAVE_DEBOUNCE_MS = 400;
 export function MessageInput(props: {
   roomId: string;
   disabled: boolean;
+  placeholder?: string;
   onTyping?: () => void;
   onSendText: (text: string) => void;
   onSendFile: (file: File) => void;
@@ -192,7 +193,7 @@ export function MessageInput(props: {
               ref={textareaRef}
               class="text-input"
               rows={1}
-              placeholder={props.disabled ? t("chat.joinRoomPlaceholder") : t("chat.messagePlaceholder")}
+              placeholder={props.placeholder ?? (props.disabled ? t("chat.joinRoomPlaceholder") : t("chat.messagePlaceholder"))}
               value={text}
               disabled={props.disabled}
               onInput={(e) => {
@@ -212,8 +213,8 @@ export function MessageInput(props: {
                 }
               }}
             />
-            <button type="submit" class="send-btn" disabled={props.disabled || !text.trim()}>
-              <Send size={16} /> {t("common.send")}
+            <button type="submit" class="send-btn" aria-label={t("common.send")} disabled={props.disabled || !text.trim()}>
+              <Send size={16} /> <span class="btn-label">{t("common.send")}</span>
             </button>
           </>
         )}

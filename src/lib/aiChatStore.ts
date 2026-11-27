@@ -1,6 +1,10 @@
 // AI conversations are local-only. Separate records keep each completed reply
 // from rewriting the entire history, while the small index drives the sidebar.
 import { storage_kv_delete, storage_kv_get, storage_kv_set } from "./mistClient";
+import { stableStringify } from "../escrow/head";
+import { isVaultConversation } from "../vault/checkpoint";
+import { notifyPersonalData, withPersonalDataLock } from "../vault/personalDataEvents";
+import { recordPersonalDeletion } from "../vault/tombstones";
 import {
   DEFAULT_AI_EFFORT,
   isAiEffort,
@@ -15,7 +19,7 @@ import {
 const INDEX_KEY = "tc-chat:ai-chat:index:v1";
 const CONVERSATION_PREFIX = "tc-chat:ai-chat:conv:v1:";
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
 
 export const MAX_AI_CONVERSATIONS = 200;
 export const AI_TITLE_MAX = 40;
@@ -119,13 +123,21 @@ async function readJson(key: string): Promise<unknown | undefined> {
 
 /** Returns an empty list only when the index key really is absent. */
 export async function loadAiIndex(): Promise<AiConversationSummary[]> {
+  return readIndex(false);
+}
+
+async function readIndex(strict: boolean): Promise<AiConversationSummary[]> {
   const value = await readJson(INDEX_KEY);
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new AiChatUnavailable();
-  return value
+  const index = value
     .map(parseSummary)
     .filter((summary): summary is AiConversationSummary => summary !== null)
     .sort((a, b) => b.updatedAt - a.updatedAt);
+  if (strict && (index.length !== value.length || new Set(index.map(({ id }) => id)).size !== index.length)) {
+    throw new AiChatUnavailable();
+  }
+  return index;
 }
 
 export async function loadAiConversation(id: string): Promise<AiConversation | null> {
@@ -136,26 +148,62 @@ export async function loadAiConversation(id: string): Promise<AiConversation | n
   return conversation;
 }
 
-// One queue covers every index read-modify-write, including a rename's record
-// read. Recover the tail after a rejection so one failed write cannot block all
-// subsequent operations.
-let writeQueue: Promise<void> = Promise.resolve();
+/** Strict vault snapshot. Missing indexed records or damaged entries abort the cycle. */
+export async function readPersonalAiConversations(): Promise<AiConversation[]> {
+  const index = await readIndex(true);
+  const conversations: AiConversation[] = [];
+  for (const { id } of index) {
+    const value = await readJson(CONVERSATION_PREFIX + id);
+    if (!isObject(value) || value.id !== id) throw new AiChatUnavailable();
+    const conversation = { effort: DEFAULT_AI_EFFORT, ...value };
+    if (!isVaultConversation(conversation)) throw new AiChatUnavailable();
+    conversations.push(conversation);
+  }
+  return conversations;
+}
 
-function enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
-  const result = writeQueue.then(operation);
-  writeQueue = result.then(() => undefined, () => undefined);
-  return result;
+/** The vault calls this with a fresh snapshot while holding the personal data lock. */
+export async function restorePersonalAiConversations(previous: AiConversation[], next: AiConversation[]): Promise<void> {
+  const oldIndex = await readIndex(true);
+  const index = next.map(summarizeAiConversation);
+  const oldRecords = new Map(previous.map((conv) => [conv.id, conv]));
+  let changed = false;
+  try {
+    for (const conv of next) {
+      const old = oldRecords.get(conv.id);
+      oldRecords.delete(conv.id);
+      if (old === conv || (old && stableStringify(old) === stableStringify(conv))) continue;
+      await storage_kv_set(CONVERSATION_PREFIX + conv.id, encoder.encode(JSON.stringify(conv)));
+      changed = true;
+    }
+    if (stableStringify(oldIndex) !== stableStringify(index)) {
+      await storage_kv_set(INDEX_KEY, encoder.encode(JSON.stringify(index)));
+      changed = true;
+    }
+  } finally {
+    if (changed) notifyPersonalData("ai", "restore");
+  }
+  for (const id of oldRecords.keys()) {
+    try {
+      await storage_kv_delete(CONVERSATION_PREFIX + id);
+    } catch (error) {
+      console.warn("tc-chat: failed to remove a restored AI record", error);
+    }
+  }
 }
 
 async function saveConversation(conv: AiConversation): Promise<void> {
   const index = await loadAiIndex();
   const next = [...index.filter((summary) => summary.id !== conv.id), summarizeAiConversation(conv)]
     .sort((a, b) => b.updatedAt - a.updatedAt);
-  const kept = next.slice(0, MAX_AI_CONVERSATIONS);
-  const evicted = next.slice(MAX_AI_CONVERSATIONS);
+  // A vault restore can unite more histories than a single device normally keeps.
+  const capacity = Math.max(MAX_AI_CONVERSATIONS, index.length);
+  const kept = next.slice(0, capacity);
+  const evicted = next.slice(capacity);
 
   await storage_kv_set(CONVERSATION_PREFIX + conv.id, encoder.encode(JSON.stringify(conv)));
   await storage_kv_set(INDEX_KEY, encoder.encode(JSON.stringify(kept)));
+  notifyPersonalData("ai", "local");
 
   // Publish the capped index first, so a failed index write never removes a
   // record still referenced by the old index. Avoid deleting a retained id if
@@ -168,26 +216,30 @@ async function saveConversation(conv: AiConversation): Promise<void> {
 
 export function saveAiConversation(conv: AiConversation): Promise<void> {
   if (conv.temporary) return Promise.resolve();
-  return enqueueWrite(() => saveConversation(conv));
+  return withPersonalDataLock(() => saveConversation(conv));
 }
 
 export function deleteAiConversation(id: string): Promise<void> {
-  return enqueueWrite(async () => {
+  return withPersonalDataLock(async () => {
     const index = await loadAiIndex();
     // Remove the row before the record so a failed index write cannot leave a
     // visible history item pointing at a record we already deleted.
     await storage_kv_set(INDEX_KEY, encoder.encode(JSON.stringify(index.filter((row) => row.id !== id))));
+    const summary = index.find((row) => row.id === id);
+    recordPersonalDeletion("ai", id, summary?.updatedAt ?? 0);
+    notifyPersonalData("ai", "local");
     await storage_kv_delete(CONVERSATION_PREFIX + id);
   });
 }
 
 export function renameAiConversation(id: string, title: string): Promise<void> {
-  return enqueueWrite(async () => {
+  return withPersonalDataLock(async () => {
     const conversation = await loadAiConversation(id);
     if (!conversation) return;
     const nextTitle = Array.from(title.trim()).slice(0, AI_TITLE_MAX).join("") || conversation.title;
-    if (conversation.temporary) return;
-    await saveConversation({ ...conversation, title: nextTitle });
+    if (conversation.temporary || nextTitle === conversation.title) return;
+    await saveConversation({ ...conversation, title: nextTitle,
+      updatedAt: Math.max(Date.now(), conversation.updatedAt + 1) });
   });
 }
 

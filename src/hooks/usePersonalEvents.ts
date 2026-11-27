@@ -7,6 +7,7 @@ import {
   updatePersonalEvent,
   type PersonalEvent,
 } from "../lib/personalCalendarStore";
+import { subscribePersonalData } from "../vault/personalDataEvents";
 
 export function usePersonalEvents() {
   const [events, setEvents] = useState<PersonalEvent[]>([]);
@@ -16,7 +17,7 @@ export function usePersonalEvents() {
   // localStorage-backed version, the initial load is async.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    async function reload() {
       try {
         await getNode();
       } catch {
@@ -24,23 +25,29 @@ export function usePersonalEvents() {
       }
       const loaded = await loadPersonalEvents();
       if (!cancelled) setEvents(loaded);
-    })();
+    }
+    const unsubscribe = subscribePersonalData(({ kind, source }) => {
+      if (kind === "events" && source === "restore") void reload();
+    });
+    void reload();
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 
-  async function addEvent(input: Omit<PersonalEvent, "id" | "createdAt">) {
-    setEvents(await addPersonalEvent(input));
+  async function mutate(operation: () => Promise<PersonalEvent[]>) {
+    try {
+      setEvents(await operation());
+    } catch (error) {
+      console.warn("tc-chat: personal event operation failed", error);
+    }
   }
 
-  async function editEvent(id: string, patch: Partial<Omit<PersonalEvent, "id" | "createdAt">>) {
-    setEvents(await updatePersonalEvent(id, patch));
-  }
-
-  async function removeEvent(id: string) {
-    setEvents(await removePersonalEvent(id));
-  }
-
-  return { events, addEvent, editEvent, removeEvent };
+  return {
+    events,
+    addEvent: (input: Parameters<typeof addPersonalEvent>[0]) => mutate(() => addPersonalEvent(input)),
+    editEvent: (id: string, patch: Parameters<typeof updatePersonalEvent>[1]) => mutate(() => updatePersonalEvent(id, patch)),
+    removeEvent: (id: string) => mutate(() => removePersonalEvent(id)),
+  };
 }

@@ -12,6 +12,7 @@ import { getNode } from "../lib/mistClient";
 import {
   getAiLocalSettings, getDefaultChatModel, setDefaultChatModel, subscribeAiLocalSettings,
 } from "../lib/aiLocalSettings";
+import { subscribePersonalData, withPersonalDataLock } from "../vault/personalDataEvents";
 
 export type AiChatError = "load" | "save" | "config" | "generate";
 export interface UseAiChat {
@@ -81,6 +82,8 @@ export function useAiChat(): UseAiChat {
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [recentModels, setRecentModels] = useState(() => getAiLocalSettings().recentModels);
   const activeRef = useRef(active);
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
   const readyRef = useRef(false);
   const mounted = useRef(true);
   const selection = useRef(0);
@@ -107,7 +110,7 @@ export function useAiChat(): UseAiChat {
         if (mounted.current) {
           const summary = summarizeAiConversation(conv);
           setConversations((list) => [summary, ...list.filter((item) => item.id !== conv.id)]
-            .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_AI_CONVERSATIONS));
+            .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, Math.max(MAX_AI_CONVERSATIONS, list.length)));
         }
         if (activeRef.current.id === conv.id && !activeRef.current.temporary) remember(conv.id);
       } catch {
@@ -203,6 +206,43 @@ export function useAiChat(): UseAiChat {
       void stopAndSave();
     };
   }, [invalidateSelection, publish, report, stopAndSave]);
+
+  useEffect(() => {
+    let refresh = 0;
+    const unsubscribe = subscribePersonalData(({ kind, source }) => {
+      if (kind !== "ai" || source !== "restore") return;
+      const request = ++refresh;
+      void (async () => {
+        await pendingSaves.current;
+        if (!mounted.current || request !== refresh) return;
+        const current = activeRef.current;
+        const ticket = selection.current;
+        const wasStored = conversationsRef.current.some((item) => item.id === current.id);
+        try {
+          const { list, updated } = await withPersonalDataLock(async () => {
+            const list = await loadAiIndex();
+            const updated = !current.temporary && !running.current &&
+              list.some((item) => item.id === current.id) ? await loadAiConversation(current.id) : null;
+            return { list, updated };
+          });
+          if (!mounted.current || request !== refresh) return;
+          setConversations(list);
+          if (ticket !== selection.current || activeRef.current !== current || current.temporary || running.current) return;
+          if (updated) publish(updated);
+          else if (wasStored && !list.some((item) => item.id === current.id)) {
+            publish(draft());
+            remember(null);
+          }
+        } catch {
+          if (mounted.current && request === refresh) report("load");
+        }
+      })();
+    });
+    return () => {
+      refresh++;
+      unsubscribe();
+    };
+  }, [publish, report]);
 
   const newConversation = useCallback((opts?: { temporary?: boolean }) => {
     void stopAndSave();

@@ -32,7 +32,7 @@ import {
 } from "../lib/chatStore";
 import type { Friend } from "../lib/friendsStore";
 import { getLocale, translate } from "../lib/i18n";
-import { hashForRoomId } from "../lib/util";
+import { hashForLocation, isChannelId, roomSupportsChannels } from "../lib/util";
 import { decryptPostBytes, isPostEnc, type PostEnc } from "../crypto/postCipher";
 import { isMuted } from "../lib/muteStore";
 import { shouldBadgeRoom, shouldNotifyRoom } from "../lib/roomNotifyStore";
@@ -49,6 +49,7 @@ interface PostBody {
 
 interface ChatPostWire extends Record<string, unknown> {
   type: "tc-chat:post";
+  channel?: string;
   surface: PostSurface;
   id: string;
   parentId: string | null;
@@ -168,6 +169,8 @@ export function useMessageAlerts(
     const seen = new Set<string>();
 
     async function handlePost(wire: ChatPostWire, roomId: string, restored = false) {
+      if (wire.channel !== undefined &&
+          (wire.surface !== "chat" || !roomSupportsChannels(roomId) || !isChannelId(wire.channel))) return;
       if (!(await verifyWire(wire))) return;
       if (cancelled || !restored && seen.has(roomId + ":" + wire.id)) return;
       if (!restored) seen.add(roomId + ":" + wire.id);
@@ -217,6 +220,7 @@ export function useMessageAlerts(
           id: wire.id,
           roomId,
           surface: wire.surface,
+          channel: wire.channel,
           parentId: wire.parentId,
           fromId: wire.fromId,
           fromName: wire.fromName,
@@ -250,7 +254,7 @@ export function useMessageAlerts(
       n.onclick = () => {
         window.focus();
         // Route through the hash so App's hashchange listener switches rooms.
-        window.location.hash = hashForRoomId(roomId);
+        window.location.hash = hashForLocation({ roomId, tab: "chat", threadId: null, channelId: wire.channel ?? null });
         n.close();
       };
     }

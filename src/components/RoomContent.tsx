@@ -1,11 +1,13 @@
+import "../styles/escrow.css";
 import type { ComponentChildren, ComponentProps } from "preact";
-import { Menu, MessageCircle, LayoutList, CalendarDays, Images } from "lucide-preact";
+import { Menu, MessageCircle, LayoutList, CalendarDays, Images, DatabaseBackup } from "lucide-preact";
 import { ChatWindow } from "./ChatWindow";
 import { ProjectBoard } from "./ProjectBoard";
 import { CalendarView } from "./CalendarView";
 import { MediaGalleryView } from "./MediaGalleryView";
 import { useT } from "../lib/i18n";
 import type { RoomTab } from "../lib/util";
+import type { EscrowStatus } from "../escrow/controller";
 
 // Re-exported so tab consumers don't need to know the type lives in util
 // (where the hash codec needs it) rather than here (where the tab bar is).
@@ -14,6 +16,8 @@ export type { RoomTab };
 export function RoomContent(props: {
   tab: RoomTab;
   onOpenEscrow?: () => void;
+  /** Current distributed-vault status, shown as a dot on the vault button. */
+  escrowStatus?: EscrowStatus;
   onChangeTab: (tab: RoomTab) => void;
   /** Mobile only: opens the off-canvas sidebar drawer. */
   onOpenSidebar: () => void;
@@ -49,36 +53,54 @@ export function RoomContent(props: {
         <button
           type="button"
           class={`room-tab ${tab === "chat" ? "room-tab--active" : ""}`}
+          title={t("chat.chatTab")}
           onClick={() => onChangeTab("chat")}
         >
           <MessageCircle size={16} />
-          {t("chat.chatTab")}
+          <span class="tab-label">{t("chat.chatTab")}</span>
         </button>
         <button
           type="button"
           class={`room-tab ${tab === "board" ? "room-tab--active" : ""}`}
+          title={t("chat.boardTab")}
           onClick={() => onChangeTab("board")}
         >
           <LayoutList size={16} />
-          {t("chat.boardTab")}
+          <span class="tab-label">{t("chat.boardTab")}</span>
         </button>
         <button
           type="button"
           class={`room-tab ${tab === "calendar" ? "room-tab--active" : ""}`}
+          title={t("chat.calendarTab")}
           onClick={() => onChangeTab("calendar")}
         >
           <CalendarDays size={16} />
-          {t("chat.calendarTab")}
+          <span class="tab-label">{t("chat.calendarTab")}</span>
         </button>
         <button
           type="button"
           class={`room-tab ${tab === "gallery" ? "room-tab--active" : ""}`}
+          title={t("chat.galleryTab")}
           onClick={() => onChangeTab("gallery")}
         >
           <Images size={16} />
-          {t("chat.galleryTab")}
+          <span class="tab-label">{t("chat.galleryTab")}</span>
         </button>
-        {props.onOpenEscrow && <button type="button" class="room-tab" onClick={props.onOpenEscrow}>{t("escrow.title")}</button>}
+        {props.onOpenEscrow && (
+          // Not a tab (it opens a dialog), so it sits apart at the far end of
+          // the bar as an icon button; the dot mirrors the vault's status.
+          <button
+            type="button"
+            class="room-vault-btn"
+            title={`${t("escrow.open")} — ${t(("escrow." + (props.escrowStatus ?? "searching")) as "escrow.ready")}`}
+            aria-label={t("escrow.open")}
+            onClick={props.onOpenEscrow}
+          >
+            <DatabaseBackup size={16} />
+            <span class="btn-label">{t("escrow.title")}</span>
+            <span class={`vault-dot vault-dot--${props.escrowStatus ?? "searching"}`} aria-hidden="true" />
+          </button>
+        )}
       </div>
       {banner}
       <div class="room-content-body">

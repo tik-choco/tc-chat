@@ -25,6 +25,7 @@ export function CallControls(props: {
   joined: boolean;
   muted: boolean;
   remoteVoiceCount: number;
+  channelName?: string;
   cameraOn: boolean;
   sharing: boolean;
   onJoin: () => void;
@@ -40,6 +41,7 @@ export function CallControls(props: {
     joined,
     muted,
     remoteVoiceCount,
+    channelName,
     cameraOn,
     sharing,
     onJoin,
@@ -72,6 +74,12 @@ export function CallControls(props: {
         </button>
       )}
 
+      {joined && channelName && (
+        <span class="call-channel-name" title={channelName}>
+          <span class="channel-label">{channelName}</span>
+          {remoteVoiceCount > 0 && <span class="call-join-count">{remoteVoiceCount}</span>}
+        </span>
+      )}
       <div class="call-controls-group" role="group">
         {joined && (
           <button

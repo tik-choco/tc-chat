@@ -3,11 +3,12 @@ import { getNode } from "../lib/mistClient";
 import {
   addPersonalAttachment,
   addPersonalTextNote,
-  loadPersonalNotes,
+  readPersonalNotes,
   removePersonalNote,
   updatePersonalNoteText,
   type PersonalNote,
 } from "../lib/personalNotesStore";
+import { subscribePersonalData, withPersonalDataLock } from "../vault/personalDataEvents";
 
 /**
  * Which operation failed, rather than a ready-made sentence — the hook has no
@@ -27,22 +28,27 @@ export function usePersonalNotes() {
   // (same async-load shape as usePersonalEvents).
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    async function reload() {
       try {
         await getNode();
       } catch {
         // Fall through: the KV read below reports the failure on its own.
       }
       try {
-        const loaded = await loadPersonalNotes();
+        const loaded = await withPersonalDataLock(readPersonalNotes);
         if (!cancelled) setNotes(loaded);
       } catch {
         if (!cancelled) setError("load");
       }
       if (!cancelled) setReady(true);
-    })();
+    }
+    const unsubscribe = subscribePersonalData(({ kind, source }) => {
+      if (kind === "notes" && source === "restore") void reload();
+    });
+    void reload();
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 

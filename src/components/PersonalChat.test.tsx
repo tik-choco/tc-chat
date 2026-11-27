@@ -8,13 +8,20 @@ vi.mock("../lib/mediaUrl", () => ({
   resolveStorageUrl: vi.fn(async (cid: string) => `blob:${cid}`),
   invalidateStorageUrl: vi.fn(),
 }));
+vi.mock("../lib/mistClient", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../lib/mistClient")>(),
+  storage_is_pinned: vi.fn<() => Promise<boolean>>(),
+}));
 
 import { resolveStorageUrl } from "../lib/mediaUrl";
+import { storage_is_pinned } from "../lib/mistClient";
 const resolveStorageUrlMock = vi.mocked(resolveStorageUrl);
 
 beforeEach(() => {
   resolveStorageUrlMock.mockReset();
   resolveStorageUrlMock.mockImplementation(async (cid: string) => `blob:${cid}`);
+  vi.mocked(storage_is_pinned).mockReset();
+  vi.mocked(storage_is_pinned).mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -43,6 +50,21 @@ const baseProps = {
 };
 
 describe("PersonalChat", () => {
+  it("opens the vault from an accessible header button when available", () => {
+    const open = vi.fn();
+    render(<PersonalChat {...baseProps} onOpenVault={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "個人データの分散保管庫" }));
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("does not request an omitted attachment from the swarm", async () => {
+    vi.mocked(storage_is_pinned).mockResolvedValue(false);
+    const enc = { v: 1, alg: "A256GCM", key: "k" } as const;
+    render(<PersonalChat {...baseProps} notes={[note({ id: "missing", kind: "file", cid: "omitted", enc })]} />);
+    expect(await screen.findByRole("button", { name: "添付ファイルを読み込めませんでした" })).toBeTruthy();
+    expect(resolveStorageUrlMock).not.toHaveBeenCalled();
+  });
+
   it("shows the empty state with the local-only reassurance", () => {
     render(<PersonalChat {...baseProps} />);
     expect(screen.getByText(/まだメモはありません/)).toBeTruthy();

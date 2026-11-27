@@ -1,9 +1,10 @@
 import { useState } from "preact/hooks";
 import { addRoom, loadRooms, removeRoom, type RoomMeta } from "../lib/chatStore";
-import { GLOBAL_ROOM_ID } from "../lib/util";
+import { GLOBAL_ROOM_ID, GLOBAL_ROOM_VISIBLE } from "../lib/util";
 import { getLocale, translate } from "../lib/i18n";
 
 function withGlobal(rooms: RoomMeta[]): RoomMeta[] {
+  if (!GLOBAL_ROOM_VISIBLE) return rooms.filter((r) => r.id !== GLOBAL_ROOM_ID);
   if (rooms.some((r) => r.id === GLOBAL_ROOM_ID)) return rooms;
   // Localized at load; the built-in global room isn't persisted with a name.
   const name = translate(getLocale(), "common.globalRoom");

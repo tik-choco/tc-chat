@@ -10,7 +10,10 @@
 // migrateLegacy() moves it into the KV store once, on first load after
 // upgrading, and only clears the old copy once the move has actually landed.
 import { newId } from "./util";
+import { stableStringify } from "../escrow/head";
 import { storage_kv_set, storage_kv_get } from "./mistClient";
+import { notifyPersonalData, withPersonalDataLock } from "../vault/personalDataEvents";
+import { recordPersonalDeletion } from "../vault/tombstones";
 
 export interface PersonalEvent {
   id: string;
@@ -19,30 +22,25 @@ export interface PersonalEvent {
   endsAt?: number;
   notes?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
 const KEY = "tc-chat:personal-events";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
 
-function loadLegacy(): PersonalEvent[] | null {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as PersonalEvent[]) : null;
-  } catch {
-    return null;
+export class PersonalEventsUnavailable extends Error {
+  constructor() {
+    super("personalCalendarStore: storage unavailable");
+    this.name = "PersonalEventsUnavailable";
   }
 }
 
-async function readKv(): Promise<PersonalEvent[] | null> {
-  try {
-    const bytes = await storage_kv_get(KEY);
-    if (!bytes) return null;
-    return JSON.parse(decoder.decode(bytes)) as PersonalEvent[];
-  } catch {
-    return null;
-  }
+function parseEvents(raw: string): PersonalEvent[] {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new PersonalEventsUnavailable();
+  return parsed as PersonalEvent[];
 }
 
 /**
@@ -51,53 +49,88 @@ async function readKv(): Promise<PersonalEvent[] | null> {
  * the KV write succeeds, so a failed migration (e.g. mistlib not ready yet)
  * leaves the legacy data intact for the next attempt instead of losing it.
  */
-async function migrateLegacy(): Promise<PersonalEvent[] | null> {
-  const legacy = loadLegacy();
-  if (!legacy) return null;
+async function migrateLegacy(legacy: PersonalEvent[]): Promise<void> {
   try {
     await storage_kv_set(KEY, encoder.encode(JSON.stringify(legacy)));
     localStorage.removeItem(KEY);
   } catch (error) {
     console.warn("tc-chat: failed to migrate personal events to OPFS storage", error);
   }
-  return legacy;
 }
 
-export async function loadPersonalEvents(): Promise<PersonalEvent[]> {
-  const fromKv = await readKv();
-  if (fromKv) return fromKv;
-  return (await migrateLegacy()) ?? [];
-}
-
-async function savePersonalEvents(events: PersonalEvent[]): Promise<void> {
+/** A failed KV read must never fall back to a stale legacy copy. Caller holds the data lock. */
+export async function readPersonalEvents(migrate = true): Promise<PersonalEvent[]> {
   try {
-    await storage_kv_set(KEY, encoder.encode(JSON.stringify(events)));
-  } catch (error) {
-    console.warn("tc-chat: failed to persist personal events", error);
+    const bytes = await storage_kv_get(KEY);
+    if (bytes) return parseEvents(decoder.decode(bytes));
+    const raw = localStorage.getItem(KEY);
+    if (raw === null) return [];
+    const legacy = parseEvents(raw);
+    if (migrate) await migrateLegacy(legacy);
+    return legacy;
+  } catch {
+    throw new PersonalEventsUnavailable();
   }
 }
 
+export async function loadPersonalEvents(): Promise<PersonalEvent[]> {
+  try {
+    return await withPersonalDataLock(readPersonalEvents);
+  } catch (error) {
+    console.warn("tc-chat: failed to load personal events", error);
+    return [];
+  }
+}
+
+async function writeEvents(events: PersonalEvent[]): Promise<void> {
+  await storage_kv_set(KEY, encoder.encode(JSON.stringify(events)));
+}
+
+/** The vault calls this with a fresh snapshot while holding the personal data lock. */
+export async function restorePersonalEvents(previous: PersonalEvent[], next: PersonalEvent[]): Promise<void> {
+  if (stableStringify(previous) === stableStringify(next)) return;
+  await writeEvents(next);
+  notifyPersonalData("events", "restore");
+}
+
 export async function addPersonalEvent(
-  input: Omit<PersonalEvent, "id" | "createdAt">,
+  input: Omit<PersonalEvent, "id" | "createdAt" | "updatedAt">,
 ): Promise<PersonalEvent[]> {
-  const events = await loadPersonalEvents();
-  const next = [...events, { ...input, id: newId(), createdAt: Date.now() }];
-  await savePersonalEvents(next);
-  return next;
+  return withPersonalDataLock(async () => {
+    const events = await readPersonalEvents();
+    const now = Date.now();
+    const next = [...events, { ...input, id: newId(), createdAt: now, updatedAt: now }];
+    await writeEvents(next);
+    notifyPersonalData("events", "local");
+    return next;
+  });
 }
 
 export async function updatePersonalEvent(
   id: string,
-  patch: Partial<Omit<PersonalEvent, "id" | "createdAt">>,
+  patch: Partial<Omit<PersonalEvent, "id" | "createdAt" | "updatedAt">>,
 ): Promise<PersonalEvent[]> {
-  const events = await loadPersonalEvents();
-  const next = events.map((e) => (e.id === id ? { ...e, ...patch } : e));
-  await savePersonalEvents(next);
-  return next;
+  return withPersonalDataLock(async () => {
+    const events = await readPersonalEvents();
+    if (!events.some((event) => event.id === id)) return events;
+    const next = events.map((event) => event.id === id
+      ? { ...event, ...patch, updatedAt: Math.max(Date.now(), (event.updatedAt ?? event.createdAt) + 1) }
+      : event);
+    await writeEvents(next);
+    notifyPersonalData("events", "local");
+    return next;
+  });
 }
 
 export async function removePersonalEvent(id: string): Promise<PersonalEvent[]> {
-  const next = (await loadPersonalEvents()).filter((e) => e.id !== id);
-  await savePersonalEvents(next);
-  return next;
+  return withPersonalDataLock(async () => {
+    const events = await readPersonalEvents();
+    const target = events.find((event) => event.id === id);
+    if (!target) return events;
+    const next = events.filter((event) => event.id !== id);
+    await writeEvents(next);
+    recordPersonalDeletion("events", id, target.updatedAt ?? target.createdAt);
+    notifyPersonalData("events", "local");
+    return next;
+  });
 }

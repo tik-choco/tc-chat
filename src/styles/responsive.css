@@ -186,3 +186,59 @@
     width: 92vw;
   }
 }
+
+/* Room tab bar on narrow phones: never wrap labels into a column. Inactive
+   tabs collapse to their icon (each carries a title), the active one keeps
+   its label, and anything that still doesn't fit scrolls sideways. */
+@media (max-width: 768px) {
+  .room-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .room-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .room-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 480px) {
+  .room-tab:not(.room-tab--active) .tab-label {
+    display: none;
+  }
+}
+
+/* Composer: a long channel placeholder ("#planning にメッセージを送信")
+   must not wrap inside the single-line textarea on a phone. */
+.message-input textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Narrow phones: the room/channel title and the call cluster can't share one
+   row without truncating the title to a single glyph, so the action cluster
+   moves to its own row under the title (scrolling sideways if needed). */
+@media (max-width: 480px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 0.35rem;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+  .topbar-title {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .topbar-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topbar-actions::-webkit-scrollbar {
+    display: none;
+  }
+}

@@ -1,10 +1,14 @@
 import { escrow } from "../catalog/escrow";
+import { channels } from "../catalog/channels";
+import { vault } from "../catalog/vault";
 import { ai } from "../catalog/ai";
 import type { Messages } from "../messages";
 
 // 简体中文
 export const zh: Messages = {
   escrow: escrow.zh,
+  channels: channels.zh,
+  vault: vault.zh,
   ai: ai.zh,
   common: {
     cancel: "取消",
@@ -445,9 +449,9 @@ export const zh: Messages = {
     roomAlertsDesc:
       "关闭通知后，该房间的投稿依然会正常送达并保存，只是不再弹出桌面通知和未读标记（这与屏蔽某个用户是不同的功能）。",
     notifyLabel: "桌面通知",
-    notifyDesc: "该房间有新投稿时不弹出桌面通知。",
+    notifyDesc: "该房间有新投稿时弹出桌面通知。取消选择即可停止。",
     badgeLabel: "未读标记",
-    badgeDesc: "不在侧边栏显示该房间的未读数量。",
+    badgeDesc: "在侧边栏显示该房间的未读数量。取消选择即可隐藏。",
     silencedBadge: "已静音",
     toggleAria: "切换「{room}」的通知设置",
     settingsEmpty: "没有已静音的房间",
@@ -477,7 +481,7 @@ export const zh: Messages = {
     title: "我的备忘",
     subtitle: "仅保存在本设备",
     privacyNote:
-      "这里写的内容不会发送给任何人。与其他房间不同，它不进行任何通信或同步，只保存在本设备中。",
+      "这里写的内容不会发送给任何房间里的人。它保存在本设备中；只有在使用分布式保管库时，才会把只有你能读取的加密副本交给 mistl 保管。",
     empty: "还没有备忘。想到什么都可以随手记下来。",
     composerPlaceholder: "输入备忘…",
     send: "保存",

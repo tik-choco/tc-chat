@@ -49,6 +49,9 @@ const asyncNoop = async () => {};
 
 const noopVoice: ReturnType<typeof useVoiceChat> = {
   joined: false,
+  channelId: null,
+  error: false,
+  participantsByChannel: new Map(),
   muted: false,
   remoteTracks: [],
   join: asyncNoop,
@@ -125,7 +128,7 @@ describe("ChatWindow reply bar", () => {
 
     const textarea = getByPlaceholderText("メッセージを入力");
     fireEvent.input(textarea, { target: { value: "sounds good" } });
-    fireEvent.click(getByText("送信"));
+    fireEvent.click(getByText("送信").closest("button")!);
 
     expect(onSendText).toHaveBeenCalledWith("sounds good", "m1");
     // Sending closes the loop — the next message starts fresh, not still "replying".
@@ -139,7 +142,7 @@ describe("ChatWindow reply bar", () => {
     );
     const textarea = getByPlaceholderText("メッセージを入力");
     fireEvent.input(textarea, { target: { value: "hi there" } });
-    fireEvent.click(getByText("送信"));
+    fireEvent.click(getByText("送信").closest("button")!);
     expect(onSendText).toHaveBeenCalledWith("hi there", null);
   });
 

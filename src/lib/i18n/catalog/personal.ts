@@ -7,7 +7,7 @@ const ja = {
   title: "マイメモ",
   subtitle: "この端末だけに保存されます",
   privacyNote:
-    "ここに書いた内容は誰にも送信されません。他のルームと違い、通信も同期も行われず、この端末の中だけに保存されます。",
+    "ここに書いた内容はルームの誰にも送信されません。この端末に保存され、分散保管庫を使う場合だけ、あなたにしか読めない暗号化された形で mistl に預けられます。",
   empty: "まだメモはありません。思いついたことを気軽に書き留めておけます。",
   composerPlaceholder: "メモを入力…",
   send: "保存",
@@ -30,7 +30,7 @@ const en: typeof ja = {
   title: "My notes",
   subtitle: "Saved on this device only",
   privacyNote:
-    "Nothing written here is ever sent to anyone. Unlike the other rooms there is no transmission and no sync — it stays on this device.",
+    "Nothing written here is ever sent to anyone in a room. It stays on this device — only if you use the distributed vault is an encrypted copy, readable by you alone, kept with mistl.",
   empty: "No notes yet. Jot down whatever comes to mind.",
   composerPlaceholder: "Write a note…",
   send: "Save",

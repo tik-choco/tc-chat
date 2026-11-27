@@ -1,4 +1,6 @@
 import { escrow } from "../catalog/escrow";
+import { channels } from "../catalog/channels";
+import { vault } from "../catalog/vault";
 import { ai } from "../catalog/ai";
 import type { Messages } from "../messages";
 
@@ -6,6 +8,8 @@ import type { Messages } from "../messages";
 // matching the tone of chat apps like WhatsApp/Discord in Spanish).
 export const es: Messages = {
   escrow: escrow.es,
+  channels: channels.es,
+  vault: vault.es,
   ai: ai.es,
   common: {
     cancel: "Cancelar",
@@ -456,9 +460,9 @@ export const es: Messages = {
     roomAlertsDesc:
       "Silenciar una sala no detiene sus publicaciones: siguen llegando y guardándose como siempre. Solo se detienen las notificaciones de escritorio y el contador de no leídos (esto es distinto de silenciar a una persona).",
     notifyLabel: "Notificaciones de escritorio",
-    notifyDesc: "No mostrar una notificación de escritorio por las publicaciones nuevas de esta sala.",
+    notifyDesc: "Muestra una notificación de escritorio por las publicaciones nuevas de esta sala. Desmárcalo para dejar de recibirlas.",
     badgeLabel: "Contador de no leídos",
-    badgeDesc: "No mostrar el número de no leídos de esta sala en la barra lateral.",
+    badgeDesc: "Muestra el número de no leídos de esta sala en la barra lateral. Desmárcalo para ocultarlo.",
     silencedBadge: "Silenciada",
     toggleAria: 'Cambiar las notificaciones de "{room}"',
     settingsEmpty: "No has silenciado ninguna sala",
@@ -489,7 +493,7 @@ export const es: Messages = {
     title: "Mis notas",
     subtitle: "Se guardan solo en este dispositivo",
     privacyNote:
-      "Nada de lo que escribas aquí se envía a nadie. A diferencia de las otras salas, no hay transmisión ni sincronización: se queda en este dispositivo.",
+      "Nada de lo que escribas aquí se envía a nadie de una sala. Se queda en este dispositivo; solo si usas la bóveda distribuida se guarda en mistl una copia cifrada que solo tú puedes leer.",
     empty: "Todavía no hay notas. Anota lo que se te ocurra.",
     composerPlaceholder: "Escribe una nota…",
     send: "Guardar",

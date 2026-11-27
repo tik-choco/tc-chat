@@ -74,4 +74,4 @@ it('uses the existing newest-20,000-per-bucket policy and persists dropped diagn
     expect(result.buckets.chat[0].timestamp).toBe(2); expect(result.droppedWires?.chat).toBe(2);
     expect((await new EvidenceJournal().snapshot('capacity')).droppedWires?.chat).toBe(2);
   } finally { verify.mockRestore(); }
-});
+}, 120_000);

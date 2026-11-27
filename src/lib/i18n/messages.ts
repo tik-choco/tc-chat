@@ -1,4 +1,6 @@
 import { escrow } from "./catalog/escrow";
+import { channels } from "./catalog/channels";
+import { vault } from "./catalog/vault";
 import { common } from "./catalog/common";
 import { settings } from "./catalog/settings";
 import { chat } from "./catalog/chat";
@@ -25,6 +27,8 @@ import { ai } from "./catalog/ai";
  */
 export const ja = {
   escrow: escrow.ja,
+  channels: channels.ja,
+  vault: vault.ja,
   common: common.ja,
   settings: settings.ja,
   chat: chat.ja,
@@ -46,6 +50,8 @@ export const ja = {
 
 export const en: Messages = {
   escrow: escrow.en,
+  channels: channels.en,
+  vault: vault.en,
   common: common.en,
   settings: settings.en,
   chat: chat.en,

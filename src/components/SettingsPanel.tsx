@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { X, HelpCircle, Bell, Volume2, BellOff, Download } from "lucide-preact";
+import { X, HelpCircle, Bell, Volume2, BellOff, Download, DatabaseBackup } from "lucide-preact";
 import { type ChatDisplay, loadGiphyApiKey, saveGiphyApiKey } from "../lib/chatStore";
 import { MistBuildBanner } from "./MistBuildBanner";
 import type { NotifPermission } from "../hooks/useMessageAlerts";
@@ -30,6 +30,7 @@ export function SettingsPanel(props: {
   onResetRoomAlerts: (roomId: string) => void;
   /** Closes this panel and opens the history-backup panel. */
   onOpenArchive: () => void;
+  onOpenPersonalVault?: () => void;
   onClose: () => void;
   /** Closes this panel and re-opens the first-run onboarding guide. */
   onOpenGuide: () => void;
@@ -51,6 +52,7 @@ export function SettingsPanel(props: {
     silencedRooms,
     onResetRoomAlerts,
     onOpenArchive,
+    onOpenPersonalVault,
     onClose,
     onOpenGuide,
   } = props;
@@ -219,6 +221,15 @@ export function SettingsPanel(props: {
                 <span class="settings-option-desc">{t("archive.mediaNote")}</span>
               </span>
             </button>
+            {onOpenPersonalVault && (
+              <button type="button" class="settings-option" onClick={onOpenPersonalVault}>
+                <DatabaseBackup size={16} class="settings-option-icon" aria-hidden="true" />
+                <span class="settings-option-body">
+                  <span class="settings-option-label">{t("vault.title")}</span>
+                  <span class="settings-option-desc">{t("vault.summary")}</span>
+                </span>
+              </button>
+            )}
           </div>
         </section>
 
