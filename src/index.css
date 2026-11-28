@@ -173,6 +173,57 @@ button {
   color: inherit;
 }
 
+/* Native app controls. Leave mistai's own settings/modal controls alone;
+   the composer effort select belongs to tc-chat despite its mistai scope. */
+select:where(:not(.mistai-surface *, .mistai-settings-layer *), .ai-effort-select) {
+  /* Two angled strokes in the theme's muted text color. */
+  --select-chevron:
+    linear-gradient(45deg, transparent 43%, var(--text-muted) 44% 63%, transparent 64%) right 13px center / 6px 6px no-repeat,
+    linear-gradient(135deg, transparent 43%, var(--text-muted) 44% 63%, transparent 64%) right 7px center / 6px 6px no-repeat;
+
+  appearance: none;
+  color-scheme: inherit;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.65rem 1.9rem 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--select-chevron), var(--elevated);
+  color: var(--text);
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select:where(.field select):where(:not(.mistai-surface *, .mistai-settings-layer *)) {
+  width: 100%;
+}
+
+select:where(:not(.mistai-surface *, .mistai-settings-layer *), .ai-effort-select) option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+select:where(:not(.mistai-surface *, .mistai-settings-layer *), .ai-effort-select):not(:disabled):hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-2);
+}
+
+select:where(:not(.mistai-surface *, .mistai-settings-layer *), .ai-effort-select):focus-visible {
+  border-color: var(--primary);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+select:where(:not(.mistai-surface *, .mistai-settings-layer *), .ai-effort-select):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+input:where([type="checkbox"], [type="radio"]):where(:not(.mistai-surface *, .mistai-settings-layer *)) {
+  accent-color: var(--primary);
+}
+
 a {
   color: var(--primary);
   text-decoration: none;

@@ -3,16 +3,6 @@
   flex-shrink: 0;
 }
 
-.personal-vault-panel .field select {
-  width: 100%;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
-  background: var(--elevated);
-  color: var(--text);
-  font: inherit;
-}
-
 .personal-vault-panel [role="status"] {
   margin-top: 1rem;
 }

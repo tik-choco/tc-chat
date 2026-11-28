@@ -647,24 +647,38 @@
   flex: 1;
 }
 
-/* mistai's picker triggers are full-width (width: 100%) inside settings;
-   in the toolbar they are chips. The wrapper bounds them. */
-.ai-toolbar .model-picker {
+/* Keep the trigger at the wrapper's used width. An auto-width trigger
+   would size to its contents and overflow the wrapper's 260px cap. */
+.ai-toolbar > .model-picker {
+  flex: 0 1 auto;
   width: auto;
   max-width: min(100%, 260px);
   min-width: 0;
 }
 
 .ai-toolbar .model-picker-trigger {
-  width: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 32px;
   padding: 4px 10px;
   font-size: 0.8rem;
+  overflow: hidden;
+}
+
+.ai-toolbar .model-trigger-text,
+.ai-toolbar .model-trigger-provider {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-effort {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 0.3rem;
   height: 32px;
   padding: 0 0.3rem 0 0.65rem;
@@ -673,6 +687,17 @@
   background: var(--surface);
   color: var(--text-muted);
   font-size: 0.78rem;
+}
+
+.ai-effort > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-effort:hover {
+  border-color: var(--border-strong);
 }
 
 .ai-effort:focus-within {
@@ -684,17 +709,20 @@
    otherwise win and spill the select out of this chip. */
 .ai-toolbar .ai-effort-select {
   min-height: 0;
-  height: auto;
+  height: 100%;
   box-shadow: none;
   border: none;
-  background: transparent;
+  background: var(--select-chevron), transparent;
   color: var(--text);
   font: inherit;
   font-size: 0.8rem;
   font-weight: 600;
-  padding: 0.2rem 0.2rem;
-  cursor: pointer;
+  padding: 0 1.65rem 0 0.2rem;
   border-radius: var(--radius-xs);
+}
+
+.ai-toolbar .ai-effort-select:not(:disabled):hover {
+  background-color: var(--surface-2);
 }
 
 .ai-toolbar .ai-effort-select:focus {
@@ -710,6 +738,8 @@
 .ai-stop {
   display: inline-flex;
   align-items: center;
+  flex: none;
+  margin-inline-start: auto;
   gap: 0.35rem;
   height: 32px;
   padding: 0 0.9rem;
