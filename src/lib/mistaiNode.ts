@@ -125,4 +125,5 @@ export function createMistaiNode(_nodeId: string): MistNodeLike {
 // Registers mistai's default consumers for ModelPicker, but starts no node.
 export const aiRooms: RoomConsumers = createRoomConsumers(createMistaiNode, {
   nodeIdStorageKey: "tc-chat:mistai-node-id",
+  retry: true,
 });

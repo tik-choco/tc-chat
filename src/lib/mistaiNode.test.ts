@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { EVENT_RAW as AI_RAW, EVENT_PEER_CONNECTED as AI_CONNECTED, EVENT_PEER_DISCONNECTED as AI_DISCONNECTED, getRoomConsumers } from "@tik-choco/mistai";
+import { EVENT_RAW as AI_RAW, EVENT_PEER_CONNECTED as AI_CONNECTED, EVENT_PEER_DISCONNECTED as AI_DISCONNECTED, createRoomConsumers, getRoomConsumers } from "@tik-choco/mistai";
 import { acquireExtraRoom, getNode, subscribeRoomEvent, EVENT_RAW, EVENT_PEER_CONNECTED, EVENT_PEER_DISCONNECTED } from "./mistClient";
 import { aiRooms, createMistaiNode } from "./mistaiNode";
+
+vi.mock("@tik-choco/mistai", async importOriginal => {
+  const actual = await importOriginal<typeof import("@tik-choco/mistai")>();
+  return { ...actual, createRoomConsumers: vi.fn(actual.createRoomConsumers) };
+});
 
 vi.mock("./mistClient", () => ({
   getNode: vi.fn(),
@@ -35,7 +40,12 @@ function emit(room: string, event: number, payload: unknown = "payload") {
 
 describe("mistaiNode", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
+    vi.mocked(getNode).mockReset();
+    vi.mocked(acquireExtraRoom).mockReset();
+    vi.mocked(subscribeRoomEvent).mockReset();
+    node.sendMessage.mockReset();
+    node.leaveRoom.mockReset();
+    node.onEvent.mockReset();
     listeners.clear();
     vi.mocked(getNode).mockResolvedValue(node as unknown as Awaited<ReturnType<typeof getNode>>);
     vi.mocked(acquireExtraRoom).mockImplementation(() => ({ ready: Promise.resolve(), release: vi.fn() }));
@@ -48,6 +58,7 @@ describe("mistaiNode", () => {
   });
 
   it("registers default room consumers without starting the node", () => {
+    expect(createRoomConsumers).toHaveBeenCalledWith(createMistaiNode, expect.objectContaining({ retry: true }));
     expect(getRoomConsumers()).toBe(aiRooms);
     expect(aiRooms.nodeScope).toBe(createMistaiNode);
     expect(aiRooms.nodeIdStorageKey).toBe("tc-chat:mistai-node-id");
