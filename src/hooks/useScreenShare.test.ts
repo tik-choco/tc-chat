@@ -518,4 +518,57 @@ describe("useScreenShare", () => {
     });
     expect(result.current.remoteTracks).toHaveLength(0);
   });
+
+  describe("tc-streaming broadcast", () => {
+    class FakeStream {
+      private readonly tracks: { kind: string }[];
+      constructor(tracks: { kind: string }[]) { this.tracks = tracks; }
+      getTracks() { return this.tracks; }
+      getVideoTracks() { return this.tracks.filter((t) => t.kind === "video"); }
+      getAudioTracks() { return this.tracks.filter((t) => t.kind === "audio"); }
+    }
+    const SENDER = "tc-streaming-1";
+    const video = makeTrack("v", "video");
+    const audio = makeTrack("a", "audio");
+    // mistlib delivers each track in its own stream, under an id unrelated to
+    // the one the sender registered.
+    const add = (track: ReturnType<typeof makeTrack>, fromId = SENDER) => act(() =>
+      mediaListener?.(MEDIA_EVENT_TRACK_ADDED, {
+        fromId, trackId: `random-${track.id}`, kind: track.kind, track, stream: new FakeStream([track]),
+      }));
+    const send = (payload: object, roomId: string) => act(() => rawListener?.(EVENT_RAW, SENDER, payload, roomId));
+
+    beforeEach(() => vi.stubGlobal("MediaStream", FakeStream));
+
+    it.each([["video first", [video, audio]], ["audio first", [audio, video]]])(
+      "plays the sound with the picture (%s)", (_label, order) => {
+        const { result } = renderHook(() => useScreenShare("room-1"));
+        order.forEach((track) => add(track));
+        expect(result.current.remoteTracks).toHaveLength(1);
+        expect(result.current.remoteTracks[0].stream.getTracks()).toEqual([video, audio]);
+
+        send({ type: "tc-chat:screen-share-stopped" }, "room-1");
+        expect(result.current.remoteTracks).toEqual([]);
+        add(video);
+        expect(result.current.remoteTracks[0].stream.getTracks()).toEqual([video]);
+      });
+
+    it("never attaches another peer's audio, which may be a microphone", () => {
+      const { result } = renderHook(() => useScreenShare("room-1"));
+      add(video, "peer-1");
+      add(audio, "peer-1");
+      expect(result.current.remoteTracks[0].stream.getTracks()).toEqual([video]);
+    });
+
+    it("shows the broadcast only in the room it was announced in", () => {
+      const { result, rerender } = renderHook(({ room }) => useScreenShare(room), { initialProps: { room: "room-1" } });
+      send({ type: "tc-chat:presence", name: "TC Streaming" }, "room-1");
+      add(video);
+      expect(result.current.remoteTracks).toHaveLength(1);
+      rerender({ room: "room-2" });
+      expect(result.current.remoteTracks).toHaveLength(0);
+      rerender({ room: "room-1" });
+      expect(result.current.remoteTracks).toHaveLength(1);
+    });
+  });
 });

@@ -1,7 +1,9 @@
 import { useState } from "preact/hooks";
 import { X, HelpCircle, Bell, Volume2, BellOff, Download, DatabaseBackup } from "lucide-preact";
 import { type ChatDisplay, loadGiphyApiKey, saveGiphyApiKey } from "../lib/chatStore";
+import { AgentToolsSection } from "./AgentToolsSection";
 import { MistBuildBanner } from "./MistBuildBanner";
+import type { AgentTools } from "../hooks/useAgentTools";
 import type { NotifPermission } from "../hooks/useMessageAlerts";
 import type { MutedPeer } from "../lib/muteStore";
 import type { RoomAlertPrefs } from "../lib/roomNotifyStore";
@@ -31,6 +33,7 @@ export function SettingsPanel(props: {
   /** Closes this panel and opens the history-backup panel. */
   onOpenArchive: () => void;
   onOpenPersonalVault?: () => void;
+  agentTools: AgentTools;
   onClose: () => void;
   /** Closes this panel and re-opens the first-run onboarding guide. */
   onOpenGuide: () => void;
@@ -232,6 +235,8 @@ export function SettingsPanel(props: {
             )}
           </div>
         </section>
+
+        <AgentToolsSection tools={props.agentTools} />
 
         <section class="settings-section">
           <h3 class="settings-title">{t("settings.giphyApiKey")}</h3>

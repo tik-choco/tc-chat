@@ -224,6 +224,8 @@ export const fr: Messages = {
     noAudioCaptured: "Partage sans audio - cochez \"Partager l'audio\" dans le sélecteur pour inclure le son",
     // RemoteScreenStage
     maximizeShare: "Afficher le partage d'écran en plein écran",
+    shareSoundOff: "Couper le son",
+    shareSoundOn: "Activer le son",
     fullscreen: "Afficher en plein écran",
     screenShareFile: "Partage d'écran {name}",
     // StoragePicker
@@ -511,5 +513,32 @@ export const fr: Messages = {
     errLoad: "Impossible de charger tes notes. Essaie de recharger la page.",
     errSave: "Impossible d'enregistrer la note — le stockage est peut-être indisponible.",
     errAttach: "Impossible de joindre ce fichier.",
+  },
+  agentTools: {
+    title: "Intégration des agents IA (MCP)",
+    enable: "Se connecter à mistl",
+    desc: "Permet aux agents IA connectés à mistl de voir les informations du salon ouvert (nom, canaux, nombre de participants) et de publier en votre nom. Vous approuvez chaque message. Ils ne peuvent pas lire les messages.",
+    status: {
+      unpaired: "Non appairé",
+      connecting: "Connexion…",
+      connected: "Connecté à mistl",
+      error: "Erreur de connexion",
+    },
+    connectedHint: "Une confirmation s'ouvre lorsqu'un agent veut publier. Répondez dans les 30 secondes. Si l'agent ne voit pas les outils, ils attendent une approbation dans mistl : trouvez l'ID avec mistl mcp pair-status, puis exécutez mistl mcp approve ID --write.",
+    pairHint: "Exécutez cette commande sur l'ordinateur où tourne mistl et saisissez le code affiché dans les 120 secondes. Approuvez ensuite la connexion et les outils dans mistl.",
+    code: "Code d'appairage",
+    pair: "Appairer",
+    unpair: "Désappairer",
+    unpairHint: "Les autres applications TC du même site seront aussi désappairées.",
+    error: {
+      startup: "Impossible de démarrer l'intégration. Rechargez la page.",
+      code: "Le code est peut-être incorrect ou expiré. Obtenez-en un nouveau dans mistl et réessayez.",
+      connection: "Connexion à mistl impossible. Vérifiez que mistl est lancé et que vous êtes en ligne.",
+      unpair: "Impossible de désappairer. Rechargez la page et réessayez.",
+    },
+    confirmTitle: "Un agent IA veut publier en votre nom",
+    confirmUnavailable: "Le salon de destination n'est pas ouvert ou son canal n'accepte pas de messages.",
+    allow: "Publier",
+    deny: "Refuser",
   },
 };

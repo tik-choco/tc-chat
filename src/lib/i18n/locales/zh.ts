@@ -220,6 +220,8 @@ export const zh: Messages = {
     noAudioCaptured: "共享中未包含音频 - 在选择窗口中勾选\"共享音频\"即可包含声音",
     // RemoteScreenStage
     maximizeShare: "全屏查看屏幕共享",
+    shareSoundOff: "关闭声音",
+    shareSoundOn: "打开声音",
     fullscreen: "全屏查看",
     screenShareFile: "屏幕共享 {name}",
     // StoragePicker
@@ -498,5 +500,32 @@ export const zh: Messages = {
     errLoad: "无法加载备忘。请尝试重新加载页面。",
     errSave: "无法保存备忘，存储空间可能不可用。",
     errAttach: "无法添加该文件。",
+  },
+  agentTools: {
+    title: "AI 代理集成（MCP）",
+    enable: "连接 mistl",
+    desc: "允许连接到 mistl 的 AI 代理查看当前房间的信息（名称、频道、连接人数），并以你的名义发言。每次发言都需要你确认。代理无法读取消息。",
+    status: {
+      unpaired: "未配对",
+      connecting: "正在连接…",
+      connected: "已连接到 mistl",
+      error: "连接错误",
+    },
+    connectedHint: "代理请求发言时会打开确认窗口，请在 30 秒内选择。如果代理看不到工具，说明它们正在 mistl 中等待批准：请用 mistl mcp pair-status 查看 ID，然后执行 mistl mcp approve ID --write。",
+    pairHint: "请在运行 mistl 的电脑上执行以下命令，并在 120 秒内输入显示的配对码。然后在 mistl 中批准连接和工具。",
+    code: "配对码",
+    pair: "配对",
+    unpair: "解除配对",
+    unpairHint: "同一网站上其他 TC 应用的配对也会一并解除。",
+    error: {
+      startup: "无法启动集成。请重新加载页面。",
+      code: "配对码可能无效或已过期。请在 mistl 中获取新的配对码后重试。",
+      connection: "无法连接到 mistl。请确认 mistl 正在运行且网络正常。",
+      unpair: "无法解除配对。请重新加载页面后重试。",
+    },
+    confirmTitle: "AI 代理想以你的名义发言",
+    confirmUnavailable: "目标房间未打开，或无法在该频道发言。",
+    allow: "发送",
+    deny: "拒绝",
   },
 };

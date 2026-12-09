@@ -224,6 +224,8 @@ export const es: Messages = {
     noAudioCaptured: "Compartiendo sin audio - marca \"Compartir audio\" en el selector para incluir sonido",
     // RemoteScreenStage
     maximizeShare: "Ver pantalla compartida en pantalla completa",
+    shareSoundOff: "Desactivar el sonido",
+    shareSoundOn: "Activar el sonido",
     fullscreen: "Ver en pantalla completa",
     screenShareFile: "Pantalla compartida {name}",
     // StoragePicker
@@ -510,5 +512,32 @@ export const es: Messages = {
     errLoad: "No se pudieron cargar tus notas. Intenta recargar la página.",
     errSave: "No se pudo guardar la nota — puede que el almacenamiento no esté disponible.",
     errAttach: "No se pudo adjuntar ese archivo.",
+  },
+  agentTools: {
+    title: "Integración con agentes de IA (MCP)",
+    enable: "Conectar con mistl",
+    desc: "Permite que los agentes de IA conectados a mistl vean los datos de la sala abierta (nombre, canales y número de participantes) y publiquen en tu nombre. Tú apruebas cada mensaje. No pueden leer los mensajes.",
+    status: {
+      unpaired: "Sin emparejar",
+      connecting: "Conectando…",
+      connected: "Conectado a mistl",
+      error: "Error de conexión",
+    },
+    connectedHint: "Cuando un agente quiera publicar, se abrirá una confirmación. Responde en 30 segundos. Si el agente no ve las herramientas, están pendientes de aprobación en mistl: busca el ID con mistl mcp pair-status y ejecuta mistl mcp approve ID --write.",
+    pairHint: "Ejecuta este comando en el equipo donde funciona mistl e introduce el código mostrado en 120 segundos. Después, aprueba la conexión y las herramientas en mistl.",
+    code: "Código de emparejamiento",
+    pair: "Emparejar",
+    unpair: "Desemparejar",
+    unpairHint: "También se desemparejarán las demás apps TC del mismo sitio.",
+    error: {
+      startup: "No se pudo iniciar la integración. Recarga la página.",
+      code: "El código puede ser incorrecto o haber caducado. Obtén uno nuevo en mistl e inténtalo de nuevo.",
+      connection: "No se puede conectar con mistl. Comprueba que mistl esté en marcha y que tengas conexión.",
+      unpair: "No se pudo desemparejar. Recarga la página e inténtalo de nuevo.",
+    },
+    confirmTitle: "Un agente de IA quiere publicar en tu nombre",
+    confirmUnavailable: "La sala de destino no está abierta o no se puede publicar en su canal.",
+    allow: "Publicar",
+    deny: "Rechazar",
   },
 };

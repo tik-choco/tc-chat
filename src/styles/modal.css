@@ -329,6 +329,36 @@
   width: auto;
 }
 
+/* AI agent (MCP) pairing, shown under its toggle once enabled. */
+.agent-tools {
+  margin-top: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.agent-tools > * {
+  margin: 0;
+}
+
+.agent-tools form {
+  align-self: stretch;
+}
+
+.agent-post-text {
+  margin: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 0.86rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Names the room the per-room alert toggles above it apply to. */
 .settings-desc--room {
   margin-bottom: 0.4rem;

@@ -48,6 +48,13 @@ const SHARE_VIDEO_ENCODING: TrackEncoding = {
 // tile, carries no content, and thus can't leak posts across rooms.
 const SHARE_STOPPED_TYPE = "tc-chat:screen-share-stopped";
 
+// tc-streaming can broadcast into a room by joining it and publishing the same
+// screen tracks as we do, under a node id with this prefix. mistlib replaces
+// track ids in transit, so a remote audio track can't be told from a
+// microphone by its id; these nodes never publish one, which makes the sender
+// the safe way to recognise a share's sound.
+const BROADCASTER_PREFIX = "tc-streaming-";
+
 interface ShareStoppedMessage extends Record<string, unknown> {
   type: typeof SHARE_STOPPED_TYPE;
 }
@@ -56,6 +63,16 @@ export interface RemoteScreenTrack {
   trackId: string;
   fromId: string;
   stream: MediaStream;
+}
+
+function isShareAudio(payload: MediaEventPayload): boolean {
+  return payload.fromId.startsWith(BROADCASTER_PREFIX) ||
+    payload.trackId.startsWith(`${LOCAL_AUDIO_TRACK_PREFIX}:`);
+}
+
+/** The tile's video plus the sharer's sound, which arrives as a separate stream. */
+function withAudio(stream: MediaStream, audio: MediaStreamTrack | undefined): MediaStream {
+  return new MediaStream(audio ? [...stream.getVideoTracks(), audio] : stream.getVideoTracks());
 }
 
 export function useScreenShare(roomId: string | null) {
@@ -72,6 +89,11 @@ export function useScreenShare(roomId: string | null) {
   // leaving the user to wonder why VRChat has no sound.
   const [audioMissing, setAudioMissing] = useState(false);
   const [remoteTracks, setRemoteTracks] = useState<RemoteScreenTrack[]>([]);
+  const remoteAudioRef = useRef(new Map<string, { trackId: string; track: MediaStreamTrack }>());
+  // Room each tc-streaming node announced itself in. Tracks carry no room id
+  // and rooms stay joined after switching away, so without this a broadcast
+  // would follow the viewer into every other room.
+  const [broadcastRooms, setBroadcastRooms] = useState(new Map<string, string>());
   const localStreamRef = useRef<MediaStream | null>(null);
   const localTrackIdRef = useRef<string | null>(null);
   const localAudioTrackIdRef = useRef<string | null>(null);
@@ -89,7 +111,27 @@ export function useScreenShare(roomId: string | null) {
   const generationRef = useRef(0);
 
   useEffect(() => {
+    const remoteAudio = remoteAudioRef.current;
+    function setAudio(fromId: string, audio: { trackId: string; track: MediaStreamTrack } | null) {
+      if (audio) remoteAudio.set(fromId, audio);
+      else remoteAudio.delete(fromId);
+      setRemoteTracks((prev) => prev.map((t) =>
+        t.fromId === fromId ? { ...t, stream: withAudio(t.stream, audio?.track) } : t));
+    }
     const unsubscribe = subscribeMediaEvent((eventType, payload: MediaEventPayload) => {
+      if (payload.kind === "audio") {
+        const { fromId, trackId, track } = payload;
+        if (fromId === localNodeId()) return;
+        const drop = () => {
+          if (remoteAudio.get(fromId)?.trackId === trackId) setAudio(fromId, null);
+        };
+        if (eventType === MEDIA_EVENT_TRACK_REMOVED) drop();
+        else if (eventType === MEDIA_EVENT_TRACK_ADDED && isShareAudio(payload)) {
+          track.addEventListener("ended", drop, { once: true });
+          setAudio(fromId, { trackId, track });
+        }
+        return;
+      }
       if (payload.kind !== "video") return;
       // Camera feeds (useVideoCall) are also plain "video" media events --
       // exclude them by trackId prefix so they render in VideoCallStage only.
@@ -98,7 +140,9 @@ export function useScreenShare(roomId: string | null) {
       // sharer would see their own screen as a second, remote tile.
       if (payload.fromId === localNodeId()) return;
       if (eventType === MEDIA_EVENT_TRACK_ADDED) {
-        const stream = payload.stream ?? new MediaStream([payload.track]);
+        const video = payload.stream ?? new MediaStream([payload.track]);
+        const audio = remoteAudio.get(payload.fromId)?.track;
+        const stream = audio ? withAudio(video, audio) : video;
         // Last-resort teardown: if neither TRACK_REMOVED nor the sharer's
         // stopped-broadcast reaches us, the receiving track still ends when
         // the sender's transceiver goes away — drop the tile then.
@@ -129,17 +173,21 @@ export function useScreenShare(roomId: string | null) {
   // tile of that sender, not a specific trackId, since the sender publishes
   // at most one live screen at a time.
   useEffect(() => {
-    const unsubscribe = subscribeEvent((eventType, fromId, payload) => {
+    function dropSharer(fromId: string) {
+      remoteAudioRef.current.delete(fromId);
+      setRemoteTracks((prev) => prev.filter((t) => t.fromId !== fromId));
+    }
+    const unsubscribe = subscribeEvent((eventType, fromId, payload, evtRoomId) => {
       if (isRawEvent(eventType)) {
-        const decoded = decodeRawPayload(payload) as ShareStoppedMessage | null;
+        const decoded = decodeRawPayload(payload) as { type?: unknown } | null;
         if (decoded?.type === SHARE_STOPPED_TYPE) {
-          setRemoteTracks((prev) => prev.filter((t) => t.fromId !== fromId));
+          dropSharer(fromId);
+        } else if (decoded?.type === "tc-chat:presence" && evtRoomId && fromId.startsWith(BROADCASTER_PREFIX)) {
+          setBroadcastRooms((prev) => prev.get(fromId) === evtRoomId ? prev : new Map(prev).set(fromId, evtRoomId));
         }
         return;
       }
-      if (eventType === EVENT_PEER_DISCONNECTED) {
-        setRemoteTracks((prev) => prev.filter((t) => t.fromId !== fromId));
-      }
+      if (eventType === EVENT_PEER_DISCONNECTED) dropSharer(fromId);
     });
     return unsubscribe;
   }, []);
@@ -248,5 +296,10 @@ export function useScreenShare(roomId: string | null) {
     setAudioMissing(false);
   }
 
-  return { sharing, error, audioMissing, remoteTracks, start, stop };
+  const visibleTracks = remoteTracks.filter(({ fromId }) => {
+    const room = broadcastRooms.get(fromId);
+    return room === undefined || room === roomId;
+  });
+
+  return { sharing, error, audioMissing, remoteTracks: visibleTracks, start, stop };
 }

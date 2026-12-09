@@ -18,6 +18,7 @@ import { notifications } from "./catalog/notifications";
 import { archive } from "./catalog/archive";
 import { personal } from "./catalog/personal";
 import { ai } from "./catalog/ai";
+import { agentTools } from "./catalog/agentTools";
 
 /**
  * The full message tree, assembled from the per-domain catalogs. `ja` is the
@@ -46,6 +47,7 @@ export const ja = {
   archive: archive.ja,
   personal: personal.ja,
   ai: ai.ja,
+  agentTools: agentTools.ja,
 };
 
 export const en: Messages = {
@@ -69,6 +71,7 @@ export const en: Messages = {
   archive: archive.en,
   personal: personal.en,
   ai: ai.en,
+  agentTools: agentTools.en,
 };
 
 export type Messages = typeof ja;

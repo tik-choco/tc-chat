@@ -30,8 +30,11 @@ export default defineConfig(({ mode }) => {
   base: process.env.VITE_BASE_PATH || '/',
   plugins: [preact()],
   // Keep the wrapper and its WASM engine out of dependency pre-bundling.
+  // mistlib-mcp also loads its pairing WASM relative to import.meta.url.
   optimizeDeps: {
-    exclude: ['@tik-choco/mistlib', '@tik-choco/mistlib-web'],
+    exclude: ['@tik-choco/mistlib', '@tik-choco/mistlib-web', '@tik-choco/mistlib-mcp'],
+    // CommonJS dependency of the excluded package; browsers need it converted.
+    include: ['@tik-choco/mistlib-mcp > ajv/dist/2020.js'],
   },
   resolve: { alias },
   define: {

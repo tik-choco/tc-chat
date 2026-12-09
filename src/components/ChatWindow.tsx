@@ -359,7 +359,7 @@ export function ChatWindow(props: {
       {voice.error && <p class="channel-error chat-voice-error" role="alert">{t("channels.joinFailed")}</p>}
 
       <div class="chat-scroll" ref={scrollRef}>
-        <RemoteScreenStage tracks={screenShare.remoteTracks} />
+        <RemoteScreenStage tracks={screenShare.remoteTracks} peers={peers} />
         <VideoCallStage
           tracks={videoCall.remoteTracks}
           peers={peers}

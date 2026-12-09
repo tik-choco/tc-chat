@@ -43,6 +43,9 @@ import { SearchPanel } from "./components/SearchPanel";
 import { HistoryArchivePanel } from "./components/HistoryArchivePanel";
 import { PersonalChat } from "./components/PersonalChat";
 import { AiChat } from "./components/AiChat";
+import { AgentPostDialog } from "./components/AgentPostDialog";
+import type { AgentRoom } from "./agentTools/target";
+import { useAgentTools } from "./hooks/useAgentTools";
 import { useRooms } from "./hooks/useRooms";
 import { useFriends } from "./hooks/useFriends";
 import { useChatRoom } from "./hooks/useChatRoom";
@@ -560,10 +563,6 @@ export function App() {
     if (friend && activeRoomId === friend.roomId) handleSelectRoom(LANDING_ROOM_ID);
   }
 
-  if (!username) {
-    return <UsernameGate onSubmit={handleUsernameSubmit} />;
-  }
-
   const activeRoom = rooms.find((r) => r.id === activeRoomId);
   // The label an invite link supplied for this room, until it's added to the
   // room list (at which point the list's own label takes over).
@@ -581,6 +580,25 @@ export function App() {
         ? identityFor(directory, activeFriend.did, activeFriend.name).name
         : undefined) ||
       activeRoomId;
+  // What a paired AI agent may see and post to: only the room on screen.
+  const agentRoom: AgentRoom | null = isLocalOnly ? null : {
+    id: activeRoomId,
+    name: roomName,
+    canPost: status === "joined",
+    peers: peers.length,
+    channels: hasChannels
+      ? roomChannels.channels.filter(({ kind }) => kind === "text").map(({ id, name }) => ({ id, name }))
+      : [],
+  };
+  const agentTools = useAgentTools(!!username, {
+    room: () => agentRoom,
+    post: (text, channelId) => sendText(text, null, channelId),
+  });
+
+  if (!username) {
+    return <UsernameGate onSubmit={handleUsernameSubmit} />;
+  }
+
   // Everything worth searching: the room list, every accepted friend's DM (a
   // DM's id is derived, never in `rooms` — see friendsStore), and the room on
   // screen even when it's a link-only room that was never added to the list.
@@ -835,6 +853,7 @@ export function App() {
           onChangeActiveRoomAlerts={(prefs) => setRoomAlerts(activeRoomId, prefs)}
           silencedRooms={silencedRooms}
           onResetRoomAlerts={(id) => setRoomAlerts(id, DEFAULT_ROOM_ALERTS)}
+          agentTools={agentTools}
           onOpenPersonalVault={() => {
             setSettingsOpen(false);
             setPersonalVaultOpen(true);
@@ -936,6 +955,8 @@ export function App() {
       {archiveOpen && (
         <HistoryArchivePanel rooms={searchRooms} onClose={() => setArchiveOpen(false)} />
       )}
+
+      {agentTools.request && <AgentPostDialog request={agentTools.request} room={agentRoom} />}
     </div>
   );
 }

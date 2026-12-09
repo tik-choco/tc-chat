@@ -220,6 +220,8 @@ export const ko: Messages = {
     noAudioCaptured: "오디오 없이 공유 중 - 선택 창에서 \"오디오 공유\"를 체크하면 소리도 함께 전달돼요",
     // RemoteScreenStage
     maximizeShare: "화면 공유 전체 화면으로 보기",
+    shareSoundOff: "소리 끄기",
+    shareSoundOn: "소리 켜기",
     fullscreen: "전체 화면으로 보기",
     screenShareFile: "화면 공유 {name}",
     // StoragePicker
@@ -498,5 +500,32 @@ export const ko: Messages = {
     errLoad: "메모를 불러올 수 없어요. 페이지를 새로고침해 보세요.",
     errSave: "메모를 저장할 수 없어요. 저장 공간을 사용할 수 없을 수 있어요.",
     errAttach: "파일을 첨부할 수 없어요.",
+  },
+  agentTools: {
+    title: "AI 에이전트 연동(MCP)",
+    enable: "mistl과 연동",
+    desc: "mistl에 연결된 AI 에이전트가 열려 있는 방의 정보(이름, 채널, 접속 인원)를 확인하고 내 이름으로 글을 올릴 수 있습니다. 글을 올릴 때마다 확인을 받습니다. 메시지는 읽을 수 없습니다.",
+    status: {
+      unpaired: "페어링되지 않음",
+      connecting: "연결 중…",
+      connected: "mistl에 연결됨",
+      error: "연결 오류",
+    },
+    connectedHint: "에이전트가 글을 올리려고 하면 확인 창이 열립니다. 30초 안에 선택해 주세요. 에이전트에 도구가 보이지 않으면 mistl에서 승인을 기다리는 중입니다. mistl mcp pair-status로 ID를 확인한 뒤 mistl mcp approve ID --write를 실행하세요.",
+    pairHint: "mistl을 실행 중인 PC에서 다음 명령을 실행하고, 표시된 코드를 120초 안에 입력하세요. 그런 다음 mistl에서 연결과 도구를 승인하세요.",
+    code: "페어링 코드",
+    pair: "페어링",
+    unpair: "페어링 해제",
+    unpairHint: "같은 사이트의 다른 TC 앱 페어링도 함께 해제됩니다.",
+    error: {
+      startup: "연동을 시작하지 못했습니다. 페이지를 새로 고쳐 주세요.",
+      code: "코드가 잘못되었거나 만료되었을 수 있습니다. mistl에서 새 코드를 발급받아 다시 시도하세요.",
+      connection: "mistl에 연결할 수 없습니다. mistl이 실행 중이고 네트워크에 연결되어 있는지 확인하세요.",
+      unpair: "페어링을 해제하지 못했습니다. 페이지를 새로 고친 뒤 다시 시도하세요.",
+    },
+    confirmTitle: "AI 에이전트가 내 이름으로 글을 올리려고 합니다",
+    confirmUnavailable: "대상 방이 열려 있지 않거나 채널에 글을 올릴 수 없습니다.",
+    allow: "올리기",
+    deny: "거부",
   },
 };

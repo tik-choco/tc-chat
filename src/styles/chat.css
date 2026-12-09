@@ -908,6 +908,15 @@
   opacity: 1;
 }
 
+.media-sound-btn {
+  right: 42px;
+}
+
+/* Stay visible while silenced: it's the only hint that there is sound. */
+.media-sound-btn--off {
+  opacity: 1;
+}
+
 .media-maximize-btn:hover {
   background: rgba(8, 6, 13, 0.78);
 }

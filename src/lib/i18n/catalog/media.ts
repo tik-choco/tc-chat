@@ -33,6 +33,8 @@ const ja = {
   noAudioCaptured: "音声なしで共有中 - 選択画面で「音声を共有」にチェックを入れると音も届きます",
   // RemoteScreenStage
   maximizeShare: "画面共有を全画面表示",
+  shareSoundOff: "音声をオフ",
+  shareSoundOn: "音声をオン",
   fullscreen: "全画面表示",
   screenShareFile: "画面共有 {name}",
   // StoragePicker
@@ -87,6 +89,8 @@ const en: typeof ja = {
   startShareFailed: "Couldn't start screen sharing",
   noAudioCaptured: "Sharing without audio - tick \"Share audio\" in the picker to include sound",
   maximizeShare: "View screen share fullscreen",
+  shareSoundOff: "Turn sound off",
+  shareSoundOn: "Turn sound on",
   fullscreen: "View fullscreen",
   screenShareFile: "Screen share {name}",
   storagePickerTitle: "Choose from tc-storage",
