@@ -8,6 +8,9 @@
 import {
   MistNode,
   EVENT_RAW,
+  EVENT_PEER_CONNECTED,
+  EVENT_PEER_DISCONNECTED,
+  DELIVERY_RELIABLE,
   storage_add,
   storage_get,
   storage_kv_set,
@@ -17,9 +20,13 @@ import {
   storage_unpin,
   storage_is_pinned,
   storage_add_pinned,
+  type LocalTrackOptions,
   type MediaEventPayload,
 } from "@tik-choco/mistlib-web";
 import * as mistEngine from "@tik-choco/mistlib";
+import {
+  createLocalTrackNames, createRemoteTrackNames, installTrackStreams, MEDIA_TRACKS_TYPE,
+} from "./mediaTracks";
 import { captureMistBuildInfo, markMistLoadError } from "./mistBuildInfo";
 
 export {
@@ -120,6 +127,37 @@ export function localNodeId(): string {
 type EventListener = (eventType: number, fromId: string, payload: unknown, roomId: string, restored?: boolean) => void | Promise<void>;
 type MediaListener = (eventType: number, payload: MediaEventPayload) => void;
 
+const localTracks = createLocalTrackNames();
+const remoteTracks = createRemoteTrackNames((eventType, payload) => {
+  mediaListeners.forEach((l) => l(eventType, payload));
+});
+
+/** MistNode that also tells peers what its media tracks are (see mediaTracks.ts). */
+class ChatNode extends MistNode {
+  override registerLocalTrack(trackId: string, track: MediaStreamTrack, options?: LocalTrackOptions) {
+    localTracks.add(trackId, track);
+    // Media reaches every peer of the node, whichever room it was started in.
+    for (const roomId of appRooms.keys()) this.announceTracks(null, roomId);
+    return super.registerLocalTrack(trackId, track, options);
+  }
+
+  override removeLocalTrack(trackId: string) {
+    localTracks.remove(trackId);
+    super.removeLocalTrack(trackId);
+  }
+
+  announceTracks(toId: string | null, roomId: string) {
+    const wire = localTracks.wire();
+    if (!wire) return;
+    try {
+      this.sendMessage(toId, wire, DELIVERY_RELIABLE, roomId);
+    } catch (err) {
+      // Still joining; peers are told when they connect.
+      console.debug("media track announcement skipped:", err);
+    }
+  }
+}
+
 let node: InstanceType<typeof MistNode> | null = null;
 let initPromise: Promise<InstanceType<typeof MistNode>> | null = null;
 const eventListeners = new Set<EventListener>();
@@ -131,7 +169,8 @@ export async function getNode(): Promise<InstanceType<typeof MistNode>> {
     initPromise = (async () => {
       // Only peers sharing the same invite salt/code discover each other, so
       // pass the family-wide namespace or this node meets no one.
-      const n = new MistNode(localNodeId(), mistSignalingConfig());
+      if (typeof RTCPeerConnection !== "undefined") installTrackStreams(RTCPeerConnection.prototype);
+      const n = new ChatNode(localNodeId(), mistSignalingConfig());
       try {
         await n.init();
       } catch (error) {
@@ -140,11 +179,17 @@ export async function getNode(): Promise<InstanceType<typeof MistNode>> {
       }
       captureMistBuildInfo();
       n.onEvent((eventType, fromId, payload, roomId) => {
+        if (eventType === EVENT_PEER_CONNECTED && appRooms.has(roomId ?? "")) {
+          n.announceTracks(fromId, roomId!);
+        } else if (eventType === EVENT_PEER_DISCONNECTED) {
+          remoteTracks.onPeerDisconnected(fromId);
+        } else if (eventType === EVENT_RAW) {
+          const wire = decodeRawPayload(payload) as { type?: unknown; streams?: unknown } | null;
+          if (wire?.type === MEDIA_TRACKS_TYPE) return remoteTracks.onWire(fromId, wire);
+        }
         eventListeners.forEach((l) => l(eventType, fromId, payload, roomId ?? ""));
       });
-      n.onMediaEvent((eventType, payload) => {
-        mediaListeners.forEach((l) => l(eventType, payload));
-      });
+      n.onMediaEvent(remoteTracks.onMedia);
       node = n;
       return n;
     })();

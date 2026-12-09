@@ -20,6 +20,7 @@ import {
   type MediaEventPayload,
   type TrackEncoding,
 } from "../lib/mistClient";
+import { BROADCASTER_PREFIX } from "../lib/mediaTracks";
 import { useT } from "../lib/i18n";
 
 const LOCAL_TRACK_PREFIX = "tc-chat-screen";
@@ -48,13 +49,6 @@ const SHARE_VIDEO_ENCODING: TrackEncoding = {
 // tile, carries no content, and thus can't leak posts across rooms.
 const SHARE_STOPPED_TYPE = "tc-chat:screen-share-stopped";
 
-// tc-streaming can broadcast into a room by joining it and publishing the same
-// screen tracks as we do, under a node id with this prefix. mistlib replaces
-// track ids in transit, so a remote audio track can't be told from a
-// microphone by its id; these nodes never publish one, which makes the sender
-// the safe way to recognise a share's sound.
-const BROADCASTER_PREFIX = "tc-streaming-";
-
 interface ShareStoppedMessage extends Record<string, unknown> {
   type: typeof SHARE_STOPPED_TYPE;
 }
@@ -65,6 +59,7 @@ export interface RemoteScreenTrack {
   stream: MediaStream;
 }
 
+// tc-streaming doesn't name its tracks, but never publishes a microphone.
 function isShareAudio(payload: MediaEventPayload): boolean {
   return payload.fromId.startsWith(BROADCASTER_PREFIX) ||
     payload.trackId.startsWith(`${LOCAL_AUDIO_TRACK_PREFIX}:`);

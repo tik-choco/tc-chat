@@ -560,6 +560,15 @@ describe("useScreenShare", () => {
       expect(result.current.remoteTracks[0].stream.getTracks()).toEqual([video]);
     });
 
+    it("plays the sound of another tc-chat user's share, recognised by its track name", () => {
+      const { result } = renderHook(() => useScreenShare("room-1"));
+      add(video, "peer-1");
+      act(() => mediaListener?.(MEDIA_EVENT_TRACK_ADDED, {
+        fromId: "peer-1", trackId: "tc-chat-screen-audio:a", kind: "audio", track: audio,
+      }));
+      expect(result.current.remoteTracks[0].stream.getTracks()).toEqual([video, audio]);
+    });
+
     it("shows the broadcast only in the room it was announced in", () => {
       const { result, rerender } = renderHook(({ room }) => useScreenShare(room), { initialProps: { room: "room-1" } });
       send({ type: "tc-chat:presence", name: "TC Streaming" }, "room-1");
