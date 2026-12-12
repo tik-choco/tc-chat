@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>tik-choco/.github//renovate/mistlib.json",
+    "github>tik-choco/.github//renovate/mistlib-beta-pair.json"
+  ],
+  "baseBranchPatterns": [
+    "develop"
+  ],
+  "automerge": false
+}
