@@ -5,29 +5,34 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      break_mistlib:
+        description: 'Drill: break the installed mistlib to prove that failing tests stop the deploy'
+        type: boolean
+        default: false
   schedule:
     - cron: '0 3 * * *'
 
 concurrency:
-  group: pages
+  # Drills never publish, so they must not cancel a real deploy.
+  group: ${{ inputs.break_mistlib && 'pages-drill' || 'pages' }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
     env:
       VITE_BASE_PATH: /tc-chat/
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -36,15 +41,13 @@ jobs:
           check-latest: true
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install reviewed locked dependencies
+        run: npm ci --strict-peer-deps
 
       # Always ship the latest mistlib engine and wrapper without changing
-      # package files. Versions are read from the installed package.json files
-      # rather than `npm ls`, which exits non-zero once latest no longer matches
-      # the pins in package.json. The type-check in the build step gates
-      # deployment: API breaks fail the build and the previous Pages deploy
-      # stays live.
+      # package files. The tests and the type-check below run against this pair,
+      # and `deploy` needs this whole job: any failure leaves the previous Pages
+      # deploy live. What the tests cannot catch is listed in docs/deploy.md.
       - name: Install latest mistlib
         run: |
           # Pick the newer of the wrapper's `latest` and `beta` dist-tags, so
@@ -74,19 +77,62 @@ jobs:
           # dependency, so install exactly that engine instead of engine@latest
           # (which fails to resolve whenever the engine is ahead of the wrapper).
           peer=$(npm view "@tik-choco/mistlib-web@${web}" 'peerDependencies.@tik-choco/mistlib')
+          [ -n "$peer" ] || { echo "mistlib-web@${web} declares no mistlib peer" >&2; exit 1; }
           echo "wrapper=${web} engine=${peer}"
-          npm install --no-save "@tik-choco/mistlib-web@${web}" "@tik-choco/mistlib@${peer}"
-          node -e "for (const p of ['@tik-choco/mistlib', '@tik-choco/mistlib-web']) console.log(p, JSON.parse(require('fs').readFileSync('node_modules/' + p + '/package.json', 'utf8')).version)"
+          npm install --no-save --strict-peer-deps "@tik-choco/mistlib-web@${web}" "@tik-choco/mistlib@${peer}"
+          # Read the installed files rather than `npm ls`, which exits non-zero
+          # once latest no longer matches the pins in package.json.
+          node -e "for (const p of ['@tik-choco/mistlib', '@tik-choco/mistlib-web']) console.log(p, JSON.parse(require('fs').readFileSync('node_modules/' + p + '/package.json', 'utf8')).version)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Break mistlib (drill only)
+        if: ${{ inputs.break_mistlib }}
+        run: echo "throw new Error('deploy drill - mistlib broken on purpose');" >> node_modules/@tik-choco/mistlib-web/index.js
+
+      - name: Test
+        run: npm run test
+
+      # Reached only if the tests missed the breakage; never publish that build.
+      - name: Fail the drill if tests passed
+        if: ${{ inputs.break_mistlib }}
+        run: |
+          echo "Tests passed with a broken mistlib" >&2
+          exit 1
 
       - name: Build
-        # The engine and wrapper both come from npm.
-        run: npx tsc -b && npx vite build
+        run: npm run build
+
+      # Published as /tc-chat/build-info.json.
+      - name: Record published versions
+        run: |
+          node -e '
+            const fs = require("fs");
+            const version = (p) => JSON.parse(fs.readFileSync(`node_modules/${p}/package.json`, "utf8")).version;
+            const info = {
+              commit: process.env.GITHUB_SHA,
+              runId: process.env.GITHUB_RUN_ID,
+              builtAt: new Date().toISOString(),
+              mistlib: version("@tik-choco/mistlib"),
+              mistlibWeb: version("@tik-choco/mistlib-web"),
+            };
+            fs.writeFileSync("dist/build-info.json", JSON.stringify(info, null, 2) + "\n");
+          '
+          cat dist/build-info.json
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
