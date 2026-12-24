@@ -14,6 +14,7 @@ const ja = {
   deleteMessageConfirm: "このメッセージを削除しますか？この操作は取り消せません。",
   viewProfile: "{name} のプロフィールを表示",
   verifiedAs: "検証済み: {did}",
+  verifiedRoomUnknown: "検証済み: {did}（部屋の確認なし）",
   // MessageBubble (reply quote — reply is an ordinary post with `parentId`
   // set, so no wire change; see useChatRoom.sendText)
   replyAction: "返信",
@@ -80,6 +81,7 @@ const en: typeof ja = {
   deleteMessageConfirm: "Delete this message? This can't be undone.",
   viewProfile: "View {name}'s profile",
   verifiedAs: "Verified: {did}",
+  verifiedRoomUnknown: "Verified: {did} (room not confirmed)",
   replyAction: "Reply",
   replyingTo: "Replying to {name}",
   replyCancel: "Cancel reply",

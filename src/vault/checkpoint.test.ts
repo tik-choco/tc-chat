@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { bytesToBase64 } from "../crypto/cryptoEncoding";
+import { didSignerFromCryptoKey, signStringWithDidIdentity as signStringWithSigner } from "@tik-choco/mistseed/identity/core";
+import { base64ToBytes, bytesToBase64, toArrayBuffer } from "../crypto/cryptoEncoding";
 import { createDidIdentity, signStringWithDidIdentity } from "../crypto/didIdentity";
 import { sha256, utf8 } from "../escrow/crypto";
 import type { AiConversation } from "../lib/aiChatTypes";
@@ -32,6 +33,14 @@ describe("personal vault identity", () => {
     expect(a).toBe(expected);
     expect(a).toBe(b);
     expect(a).not.toBe(c);
+  });
+
+  it("derives the same secret once the same key is re-imported as non-extractable", async () => {
+    const did = await createDidIdentity();
+    const key = await crypto.subtle.importKey("pkcs8", toArrayBuffer(base64ToBytes(did.privateKeyPkcs8)), { name: "Ed25519" }, false, ["sign"]);
+    await expect(crypto.subtle.exportKey("pkcs8", key)).rejects.toThrow();
+    const signature = await signStringWithSigner(didSignerFromCryptoKey(did.did, key), "tc-chat/personal-vault/v1");
+    expect(await sha256(utf8(signature))).toBe(await derivePersonalVaultSecret(did));
   });
 });
 

@@ -1,7 +1,8 @@
 import { toolResult, type ToolDefinition, type ToolHandler } from "@tik-choco/mistlib-mcp";
+import { chatToolSchemas } from "./schemas";
 import { resolveTarget, type AgentRoom } from "./target";
 
-export const MAX_POST_TEXT = 4000;
+export { MAX_POST_TEXT } from "./schemas";
 
 export interface ChatToolActions {
   /** The room on screen, or null in the personal notes and AI spaces. */
@@ -27,7 +28,7 @@ export function chatTools(actions: ChatToolActions): ChatTool[] {
       definition: {
         title: "Open room status",
         description: "Read the room currently open in TC Chat: its ID, name, text channels, number of peers, and whether a message can be posted. Does not return messages.",
-        inputSchema: { type: "object", additionalProperties: false, properties: {} },
+        inputSchema: chatToolSchemas.get_status,
         annotations: { readOnlyHint: true },
       },
       handler: () => {
@@ -40,16 +41,7 @@ export function chatTools(actions: ChatToolActions): ChatTool[] {
       definition: {
         title: "Post a message",
         description: "Post a text message as the user to the room currently open in TC Chat. Get roomId and channelId from get_status. The user must approve each message within 30 seconds.",
-        inputSchema: {
-          type: "object",
-          additionalProperties: false,
-          required: ["roomId", "text"],
-          properties: {
-            roomId: { type: "string", minLength: 1, maxLength: 128 },
-            channelId: { type: "string", minLength: 1, maxLength: 64, description: "Defaults to the room's first text channel." },
-            text: { type: "string", minLength: 1, maxLength: MAX_POST_TEXT },
-          },
-        },
+        inputSchema: chatToolSchemas.post_message,
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
       handler: async (args, { signal }) => {

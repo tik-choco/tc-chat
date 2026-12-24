@@ -21,6 +21,7 @@ import {
   storage_get,
 } from "../lib/mistClient";
 import { verifyWire } from "../lib/wireSign";
+import { isRoomUnverified, wireViewInRoom } from "../lib/postEnvelope";
 import {
   appendPost,
   appendWireLog,
@@ -29,6 +30,7 @@ import {
   applyReaction,
   type PostKind,
   type PostSurface,
+  type SignedWire,
 } from "../lib/chatStore";
 import type { Friend } from "../lib/friendsStore";
 import { getLocale, translate } from "../lib/i18n";
@@ -168,10 +170,10 @@ export function useMessageAlerts(
     // rejoin) — count and notify each post id at most once per session.
     const seen = new Set<string>();
 
-    async function handlePost(wire: ChatPostWire, roomId: string, restored = false) {
+    async function handlePost(wire: ChatPostWire, signed: SignedWire, roomId: string, restored = false) {
       if (wire.channel !== undefined &&
           (wire.surface !== "chat" || !roomSupportsChannels(roomId) || !isChannelId(wire.channel))) return;
-      if (!(await verifyWire(wire))) return;
+      if (!(await verifyWire(signed))) return;
       if (cancelled || !restored && seen.has(roomId + ":" + wire.id)) return;
       if (!restored) seen.add(roomId + ":" + wire.id);
 
@@ -194,7 +196,7 @@ export function useMessageAlerts(
       // the user opens it (the active room's stream is stored by usePostStream;
       // storing here too is safe — appendPost dedups by id).
       if (!isActive) {
-        appendWireLog(roomId, wire);
+        appendWireLog(roomId, signed);
         // wire.enc is untrusted input off the wire — validate its shape
         // before ever handing it to the cipher (same rule as usePostStream).
         // A malformed enc is treated like any other body-fetch failure below.
@@ -241,6 +243,7 @@ export function useMessageAlerts(
           mimeType: wire.mimeType,
           fileName: wire.fileName,
           fileSize: wire.fileSize,
+          ...(isRoomUnverified(wire) ? { roomUnverified: true } : {}),
           reactions: [],
         });
       }
@@ -263,19 +266,19 @@ export function useMessageAlerts(
     // usePostStream (mounted regardless of tab visibility) — applying it a
     // second time here would be redundant, not incorrect (both paths dedup
     // via appendWireLog/seen), so we skip it purely to avoid double work.
-    async function handleDelete(wire: ChatPostDeleteWire, roomId: string, restored = false) {
-      if (!(await verifyWire(wire))) return;
+    async function handleDelete(wire: ChatPostDeleteWire, signed: SignedWire, roomId: string, restored = false) {
+      if (!(await verifyWire(signed))) return;
       if (cancelled || !restored && seen.has(roomId + ":" + wire.id)) return;
       if (!restored) seen.add(roomId + ":" + wire.id);
-      appendWireLog(roomId, wire);
+      appendWireLog(roomId, signed);
       applyPostDelete(wire.surface, roomId, wire.targetId, wire.fromId);
     }
 
-    async function handleEdit(wire: ChatPostEditWire, roomId: string, restored = false) {
-      if (!(await verifyWire(wire))) return;
+    async function handleEdit(wire: ChatPostEditWire, signed: SignedWire, roomId: string, restored = false) {
+      if (!(await verifyWire(signed))) return;
       if (cancelled || !restored && seen.has(roomId + ":" + wire.id)) return;
       if (!restored) seen.add(roomId + ":" + wire.id);
-      appendWireLog(roomId, wire);
+      appendWireLog(roomId, signed);
       let enc: PostEnc | undefined;
       if (wire.enc !== undefined) {
         if (isPostEnc(wire.enc)) enc = wire.enc;
@@ -313,12 +316,13 @@ export function useMessageAlerts(
 
     const unsubscribe = subscribeEvent((eventType, _fromId, payload, evtRoomId, restored) => {
       if (cancelled || !isRawEvent(eventType) || !evtRoomId) return;
-      const decoded = decodeRawPayload(payload) as
+      const signed = decodeRawPayload(payload) as SignedWire;
+      // Null also for a wire signed for another room.
+      const decoded = wireViewInRoom(signed, evtRoomId) as
         | ChatPostWire
         | ChatPostEditWire
         | ChatPostDeleteWire
         | null;
-      if (decoded && decoded.roomId !== undefined && decoded.roomId !== evtRoomId) return;
       if (restored && (evtRoomId === activeRoomRef.current || !dmRoomsRef.current.has(evtRoomId))) return;
       // Other surfaces share DM persistence/replay, while chat alone raises alerts.
       if (decoded && decoded.surface !== undefined && decoded.surface !== "chat" &&
@@ -333,13 +337,13 @@ export function useMessageAlerts(
         // A message in the room on screen while the tab is visible needs neither
         // a badge nor a notification — the user is already looking at it.
         if (evtRoomId === activeRoomRef.current && !document.hidden) return;
-        return handlePost(decoded, evtRoomId, restored);
+        return handlePost(decoded, signed, evtRoomId, restored);
       } else if ((decoded as { type?: string } | null)?.type === "tc-chat:reaction") {
         if (evtRoomId === activeRoomRef.current || !dmRoomsRef.current.has(evtRoomId)) return;
         return (async () => {
           const wire = decoded as unknown as Record<string, unknown> & { id: string; fromId: string; fromName: string; targetId: string; emoji: string; op: "add" | "remove"; timestamp: number };
-          if (!await verifyWire(wire) || cancelled || isMuted(wire.fromId) || (wire.op !== "add" && wire.op !== "remove")) return;
-          appendWireLog(evtRoomId, wire);
+          if (!await verifyWire(signed) || cancelled || isMuted(wire.fromId) || (wire.op !== "add" && wire.op !== "remove")) return;
+          appendWireLog(evtRoomId, signed);
           applyReaction(evtRoomId, wire.targetId, { emoji: wire.emoji, fromId: wire.fromId, fromName: wire.fromName }, wire.op,
             { timestamp: wire.timestamp, id: wire.id });
         })();
@@ -347,10 +351,10 @@ export function useMessageAlerts(
         // Unlike posts, this has no self-skip: a delete from our OWN did on
         // another device must still apply here.
         if (evtRoomId === activeRoomRef.current) return;
-        return handleDelete(decoded, evtRoomId, restored);
+        return handleDelete(decoded, signed, evtRoomId, restored);
       } else if (decoded?.type === "tc-chat:post-edit" && isPostSurface(decoded.surface)) {
         if (evtRoomId === activeRoomRef.current) return;
-        return handleEdit(decoded, evtRoomId, restored);
+        return handleEdit(decoded, signed, evtRoomId, restored);
       }
     });
 

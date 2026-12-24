@@ -12,7 +12,7 @@
 import { retainedInviteParam } from "../escrow/config";
 import { getNode, joinAppRoom, storage_add, DELIVERY_RELIABLE } from "./mistClient";
 import { ensureDidIdentity } from "../crypto/didIdentity";
-import { signWireFields } from "./wireSign";
+import { signPostWire } from "./wireSign";
 import { generatePostEnc, encryptPostBytes } from "../crypto/postCipher";
 import { appendPost, appendWireLog } from "./chatStore";
 import { hashForRoomId, newId } from "./util";
@@ -81,7 +81,7 @@ export async function sendInviteDm(roomId: string, fromName: string, text: strin
     cid,
     enc,
   };
-  const wire = { ...unsigned, signature: await signWireFields(unsigned) };
+  const wire = await signPostWire(unsigned);
   node.sendMessage(null, wire, DELIVERY_RELIABLE, roomId);
   appendWireLog(roomId, wire);
   // Persist our own copy so the invite is already in the DM when it's opened

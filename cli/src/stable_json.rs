@@ -3,13 +3,10 @@
 //! that were `undefined` on the TS side (Rust callers simply omit the key
 //! from the `serde_json::Map` before calling this).
 //!
-//! tc-chat sorts object keys with `String.prototype.localeCompare`. Every
-//! wire message field name in this codebase (id, fromId, fromName,
-//! timestamp, kind, cid, mimeType, fileName, fileSize, type, title,
-//! description, roles, tags, signature, ...) is plain lowercase/camelCase
-//! ASCII, and `localeCompare` on such strings agrees with ordinary code
-//! point order — so `str::cmp` here produces byte-identical output to the
-//! TS implementation for every payload this CLI signs or verifies.
+//! tc-chat sorts object keys by UTF-16 code unit. `str::cmp` compares UTF-8
+//! bytes, which is the same order for ASCII keys, and every wire field name
+//! in this codebase is ASCII — so the output is byte-identical to the TS
+//! implementation for every payload this CLI signs or verifies.
 
 use serde_json::Value;
 

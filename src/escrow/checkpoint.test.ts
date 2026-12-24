@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureDidIdentity } from '../crypto/didIdentity';
 import { signWireFields } from '../lib/wireSign';
+import { signEnvelopeV2 } from '../lib/postEnvelope';
 import { encryptPostBytes, generatePostEnc } from '../crypto/postCipher';
 import { collectCheckpoint, emptyCheckpoint, encodeCheckpoint, parseCheckpoint, restoreCheckpoint, mergeCheckpoints, toBase64, logOrder, fitCheckpoint, validCheckpointWire, MAX_PLAIN, MAX_WIRES_PER_BUCKET } from './checkpoint';
 import type { SignedWire } from '../lib/chatStore';
@@ -22,6 +23,23 @@ describe('room checkpoint', () => {
     }
     expect(validCheckpointWire(await wire({ surface: 'board', channel: 'planning' }), 'r')).toBe(false);
     expect(validCheckpointWire(await wire(), 'r')).toBe(true);
+  });
+  it('keeps v1 and v2 wires side by side, with v2 bodies collected and the room enforced', async () => {
+    const identity = await ensureDidIdentity(), enc = generatePostEnc();
+    const v2 = (fields: Record<string, unknown> = {}, roomId = 'r') => signEnvelopeV2(identity, { type: 'tc-chat:post', id: 'v2', roomId,
+      fromId: identity.did, fromName: 'Alice', timestamp: 2, surface: 'board', parentId: null, kind: 'text', cid: 'body', enc, ...fields });
+    const post = await v2(), deletion = await v2({ type: 'tc-chat:post-delete', id: 'del', targetId: 'v2', timestamp: 3 }), old = await wire({ timestamp: 1, cid: 'old', kind: 'media' });
+    const body = await encryptPostBytes(enc, new TextEncoder().encode('{"text":"hi"}'));
+    const c = await collectCheckpoint('r', [deletion, post, old], { storageGet: async cid => { if (cid !== 'body') throw new Error('offline'); return body; } });
+    expect(logOrder(c)).toEqual([old, post, deletion]);
+    expect(c.buckets.board).toEqual([post, deletion]);
+    expect(c.blobs).toEqual([{ cid: 'body', name: 'enc.bin', bytes: toBase64(body) }]);
+    expect(await parseCheckpoint(encodeCheckpoint(c), 'r')).toEqual(c);
+    expect(logOrder(await mergeCheckpoints(c, c))).toHaveLength(3);
+    expect(validCheckpointWire(await v2({}, 'other'), 'r')).toBe(false);
+    expect(validCheckpointWire(await v2({ surface: 'nowhere' }), 'r')).toBe(false);
+    c.buckets.board = [{ ...post, ts: 1 } as SignedWire];
+    await expect(parseCheckpoint(encodeCheckpoint(c), 'r')).rejects.toThrow('signed');
   });
   it('collects original encrypted body and nested thumbnail, verifies every wire, and preserves names and bytes', async () => {
     const enc = generatePostEnc();

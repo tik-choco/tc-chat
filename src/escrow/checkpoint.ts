@@ -1,5 +1,6 @@
 import type { SignedWire } from '../lib/chatStore';
 import { verifyWire } from '../lib/wireSign';
+import { isEnvelopeV2, wireView } from '../lib/postEnvelope';
 import { decryptPostBytes, isPostEnc } from '../crypto/postCipher';
 import { isChannelId } from '../lib/util';
 import { eligibleRoom, parseConfig, newerConfig } from './config';
@@ -22,7 +23,13 @@ export interface RoomCheckpoint { v: 1; app: typeof APP; roomId: string;
 const text = (v: unknown, max = 4096): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 export function validCheckpointWire(w: unknown, room: string): w is SignedWire {
-  if (!record(w) || !text(w.id, 128) || !text(w.fromId, 256) || !text(w.signature, 256) ||
+  if (!record(w)) return false;
+  const v = wireView(w);
+  // A v2 record always names its room, and settings have no v2 form.
+  return !!v && (!isEnvelopeV2(w) || v.roomId === room) && validWireFields(v, room);
+}
+function validWireFields(w: Record<string, unknown>, room: string): boolean {
+  if (!text(w.id, 128) || !text(w.fromId, 256) || !text(w.signature, 256) ||
       !Number.isSafeInteger(w.timestamp) || (w.timestamp as number) < 0 || w.roomId !== undefined && w.roomId !== room) return false;
   if (w.type === 'tc-chat:escrow-config') return !!parseConfig(w, room);
   if (!text(w.fromName, 4096)) return false;
@@ -49,9 +56,12 @@ export function emptyCheckpoint(roomId: string): RoomCheckpoint {
   if (!eligibleRoom(roomId)) throw new Error('Room excluded from escrow');
   return { v: 1, app: APP, roomId, buckets: { chat: [], board: [], calendar: [], gallery: [], misc: [] }, blobs: [], omitted: [] };
 }
+/** Only for wires that passed validCheckpointWire. */
+function view(w: SignedWire): SignedWire { return wireView(w) as SignedWire; }
 function wireOrder(a: SignedWire, b: SignedWire): number {
-  return (a.timestamp as number) - (b.timestamp as number) ||
-    (a.id! < b.id! ? -1 : a.id! > b.id! ? 1 : canonical(a) < canonical(b) ? -1 : canonical(a) > canonical(b) ? 1 : 0);
+  const x = view(a), y = view(b);
+  return (x.timestamp as number) - (y.timestamp as number) ||
+    (x.id! < y.id! ? -1 : x.id! > y.id! ? 1 : canonical(a) < canonical(b) ? -1 : canonical(a) > canonical(b) ? 1 : 0);
 }
 /** Retain newest history, pinning the winning shared setting even with an older timestamp. */
 export function boundWires(c: RoomCheckpoint): void {
@@ -80,7 +90,7 @@ export async function unionWires(wires: SignedWire[]): Promise<SignedWire[]> {
   for (const w of wires) { const hash = await sha256(utf8(canonical(w))); if (!seen.has(hash)) { seen.add(hash); result.push(w); } }
   return result.sort(wireOrder);
 }
-export function bucket(w: SignedWire): typeof BUCKETS[number] { if (w.type === 'tc-chat:escrow-config') return 'misc'; return BUCKETS.slice(0, 4).includes(w.surface as never) ? w.surface as typeof BUCKETS[number] : 'misc'; }
+export function bucket(w: SignedWire): typeof BUCKETS[number] { if (w.type === 'tc-chat:escrow-config') return 'misc'; const surface = wireView(w)?.surface; return BUCKETS.slice(0, 4).includes(surface as never) ? surface as typeof BUCKETS[number] : 'misc'; }
 export async function mergeCheckpoints(a: RoomCheckpoint, b: RoomCheckpoint): Promise<RoomCheckpoint> {
   if (a.roomId !== b.roomId) throw new Error('Checkpoint room mismatch');
   const c = emptyCheckpoint(a.roomId);
@@ -100,7 +110,7 @@ export async function mergeCheckpoints(a: RoomCheckpoint, b: RoomCheckpoint): Pr
 }
 interface Ref { cid: string; name: string | null; limit: number; wire: SignedWire; structured: boolean; optional: boolean }
 function refs(c: RoomCheckpoint): Ref[] {
-  return logOrder(c).filter(w => w.type === 'tc-chat:post' || w.type === 'tc-chat:post-edit').map(w => {
+  return logOrder(c).map(view).filter(w => w.type === 'tc-chat:post' || w.type === 'tc-chat:post-edit').map(w => {
     const structured = w.type === 'tc-chat:post-edit' || ['text', 'project', 'event'].includes(w.kind as string);
     return { cid: w.cid as string, name: w.enc ? 'enc.bin' : !structured && text(w.fileName) ? w.fileName : null,
       limit: structured ? STRUCTURED : MEDIA + (w.enc ? 28 : 0), wire: w, structured, optional: !structured };
