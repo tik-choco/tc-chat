@@ -11,6 +11,7 @@ import { appendPost, loadPosts, loadWireLog } from "../lib/chatStore";
 import { mutePeer, __resetMuteCacheForTests } from "../lib/muteStore";
 import { setRoomAlerts, __resetRoomAlertCacheForTests } from "../lib/roomNotifyStore";
 import type { Friend } from "../lib/friendsStore";
+import { signEnvelopeV2 } from "../lib/postEnvelope";
 import { generatePostEnc, encryptPostBytes } from "../crypto/postCipher";
 import { storage_get } from "../lib/mistClient";
 
@@ -599,5 +600,25 @@ describe('SPEC2 W3 background escrow replay', () => {
     const legacy = await signedChatPost(peer);
     await act(async () => { await eventListener?.(EVENT_RAW, 'peer', legacy, friend.roomId, true); });
     expect(loadPosts('chat', friend.roomId)).toContainEqual(expect.objectContaining({ id: legacy.id })); h.unmount();
+  });
+  it('stores v2 posts and reactions for a background DM and rejects those signed for another room', async () => {
+    localStorage.clear(); __resetMuteCacheForTests(); __resetRoomAlertCacheForTests(); FakeNotification.instances = [];
+    const identity = await createDidIdentity(), self = await ensureDidIdentity();
+    const friend: Friend = { did: identity.did, name: 'Bob', addedAt: 1, roomId: 'dm-v2', status: 'accepted' };
+    const h = renderHook(() => useMessageAlerts('active', self.did, [friend]));
+    const base = { fromId: identity.did, fromName: 'Bob', timestamp: 1 };
+    const wires = (roomId: string) => Promise.all([
+      signEnvelopeV2(identity, { ...base, type: 'tc-chat:post', roomId, id: 'v2-post', surface: 'chat', parentId: null, kind: 'text', cid: 'cid-1' }),
+      signEnvelopeV2(identity, { ...base, type: 'tc-chat:reaction', roomId, id: 'v2-reaction', targetId: 'v2-post', emoji: '👍', op: 'add' }),
+    ]);
+    const receive = (list: unknown[]) => act(async () => { for (const w of list) await eventListener?.(EVENT_RAW, 'peer', w, friend.roomId); });
+    await receive(await wires('different'));
+    expect(loadWireLog(friend.roomId)).toEqual([]); expect(loadPosts('chat', friend.roomId)).toEqual([]);
+    expect(h.result.current.unread[friend.roomId]).toBeUndefined();
+    const valid = await wires(friend.roomId);
+    await receive(valid);
+    expect(loadPosts('chat', friend.roomId)).toEqual([expect.objectContaining({ id: 'v2-post', text: 'hello there', reactions: [expect.objectContaining({ emoji: '👍' })] })]);
+    expect(loadWireLog(friend.roomId)).toEqual(valid);
+    expect(h.result.current.unread[friend.roomId]).toBe(1); h.unmount();
   });
 });

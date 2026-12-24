@@ -81,6 +81,7 @@ export const es: Messages = {
     deleteMessageConfirm: "¿Eliminar este mensaje? Esta acción no se puede deshacer.",
     viewProfile: "Ver el perfil de {name}",
     verifiedAs: "Verificado: {did}",
+    verifiedRoomUnknown: "Verificado: {did} (sala sin confirmar)",
     // MessageInput
     attachFile: "Adjuntar un archivo",
     pickFromStorage: "Elegir desde tc-storage",

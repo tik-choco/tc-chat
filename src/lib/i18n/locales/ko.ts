@@ -80,6 +80,7 @@ export const ko: Messages = {
     deleteMessageConfirm: "이 메시지를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     viewProfile: "{name}님의 프로필 보기",
     verifiedAs: "인증됨: {did}",
+    verifiedRoomUnknown: "인증됨: {did} (방 확인 안 됨)",
     // MessageInput
     attachFile: "파일 첨부",
     pickFromStorage: "tc-storage에서 선택",

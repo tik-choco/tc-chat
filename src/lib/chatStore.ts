@@ -10,6 +10,7 @@ import {
 } from "./util";
 import { loadRoomChannelsStore, MAX_ROOM_CHANNELS } from "./roomChannelsStore";
 import type { PostEnc } from "../crypto/postCipher";
+import { wireView } from "./postEnvelope";
 
 // The global room is a wide-open public space, not a persistent chat log: it
 // intentionally does NOT sync history to late joiners (see useHistorySync)
@@ -115,6 +116,8 @@ export interface PostNode {
   editedAt?: number;
   /** Signed edit id, used to order edits with equal timestamps. */
   editId?: string;
+  /** The author's signature doesn't name a room (older posts, some bots), so it may come from another one. */
+  roomUnverified?: boolean;
   reactions: Reaction[];
 }
 
@@ -536,11 +539,22 @@ export function applyPostDelete(
   }
 }
 
+/** A signed original: flat v1, or a v2 envelope (read it through wireView). */
 export type SignedWire = Record<string, unknown> & { id?: string };
+
+function wireId(wire: SignedWire): string | undefined {
+  const id = wireView(wire)?.id;
+  return typeof id === "string" ? id : undefined;
+}
+
+function wireTimestamp(wire: SignedWire): number {
+  const timestamp = wireView(wire)?.timestamp;
+  return typeof timestamp === "number" ? timestamp : 0;
+}
 
 function wireBucket(wire: SignedWire): WireLogBucket {
   if (wire.type === "tc-chat:escrow-config") return "misc";
-  const surface = wire.surface;
+  const surface = wireView(wire)?.surface;
   return typeof surface === "string" && (ROOM_TABS as readonly string[]).includes(surface)
     ? (surface as WireLogBucket)
     : "misc";
@@ -578,8 +592,8 @@ function saveWireLogBucket(bucket: WireLogBucket, roomId: string, log: SignedWir
 
 /** Appends only wires whose (string) id isn't already present, keeping order. */
 function mergeWires(base: SignedWire[], extra: SignedWire[]): SignedWire[] {
-  const seen = new Set(base.map((w) => w.id).filter((id) => typeof id === "string"));
-  const fresh = extra.filter((w) => !(typeof w.id === "string" && seen.has(w.id)));
+  const seen = new Set(base.map(wireId).filter((id) => id !== undefined));
+  const fresh = extra.filter((w) => !seen.has(wireId(w) ?? ""));
   return fresh.length === 0 ? base : [...base, ...fresh];
 }
 
@@ -614,9 +628,7 @@ export function loadWireLog(roomId: string): SignedWire[] {
   migrateLegacyWireLog(roomId);
   const merged: SignedWire[] = [];
   for (const bucket of WIRE_LOG_BUCKETS) merged.push(...loadWireLogBucket(bucket, roomId));
-  return merged.sort(
-    (a, b) => (typeof a.timestamp === "number" ? a.timestamp : 0) - (typeof b.timestamp === "number" ? b.timestamp : 0),
-  );
+  return merged.sort((a, b) => wireTimestamp(a) - wireTimestamp(b));
 }
 
 const wireLogListeners = new Set<(roomId: string) => void>();
@@ -631,7 +643,8 @@ export function appendWireLog(roomId: string, wire: SignedWire): void {
   migrateLegacyWireLog(roomId);
   const bucket = wireBucket(wire);
   const log = loadWireLogBucket(bucket, roomId);
-  if (typeof wire.id === "string" && log.some((w) => w.id === wire.id)) {
+  const id = wireId(wire);
+  if (id !== undefined && log.some((w) => wireId(w) === id)) {
     // A distinct signed record with the same ID still changes checkpoint evidence.
     if (evidenceChanged) for (const listener of wireLogListeners) listener(roomId);
     return;

@@ -1366,3 +1366,91 @@ it('SPEC2 W3 rejects signed cross-room post/reaction/edit/delete wires in the ac
   await waitFor(() => expect(loadPosts('chat', 'active-bound')).toContainEqual(expect.objectContaining({ id: 'legacy' })));
   h.unmount();
 });
+
+describe('Signed Envelope v2 posts', () => {
+  beforeEach(() => { localStorage.clear(); __resetMuteCacheForTests(); vi.clearAllMocks(); vi.stubEnv('VITE_POST_ENVELOPE_V2', '1'); });
+  afterEach(() => vi.unstubAllEnvs());
+  const tick = () => new Promise(r => setTimeout(r, 10));
+
+  /** The log is ordered by time, and these can share a millisecond. */
+  function expectLogged(room: string, wires: Record<string, unknown>[]) {
+    const log = loadWireLog(room);
+    expect(log).toHaveLength(wires.length);
+    for (const wire of wires) expect(log).toContainEqual(wire);
+  }
+
+  /** Emits post, reaction, edit and delete from `room`, then forgets them locally. */
+  async function emitAll(room: string) {
+    const h = renderHook(() => usePostStream(room, 'chat', 'Alice'));
+    await act(async () => { await h.result.current.createPost({ parentId: null, kind: 'text', text: 'hello' }); });
+    const id = h.result.current.nodes[0].id;
+    storedBytes = storage_add.mock.calls[0][1];
+    await act(async () => { await h.result.current.toggleReaction(id, '👍'); });
+    await act(async () => { await h.result.current.editPost(id, { text: 'updated' }); });
+    const editedBytes = storage_add.mock.calls[1][1];
+    await act(async () => { await h.result.current.deletePost(id); });
+    expect(loadPosts('chat', room)[0].deleted).toBe(true);
+    const wires = sendMessage.mock.calls.map(c => c[1] as Record<string, unknown>);
+    expect(wires.map(w => [w.v, w.type])).toEqual([[2, 'tc-chat:post'], [2, 'tc-chat:reaction'], [2, 'tc-chat:post-edit'], [2, 'tc-chat:post-delete']]);
+    expectLogged(room, wires);
+    h.unmount(); localStorage.clear();
+    return { id, wires, editedBytes };
+  }
+
+  it('applies, logs unmodified and dedupes every kind in the room it was signed for', async () => {
+    const { id, wires, editedBytes } = await emitAll('room-v2');
+    const h = renderHook(() => usePostStream('room-v2', 'chat', 'Bob'));
+    const receive = (wire: unknown) => act(async () => { await eventListener?.(EVENT_RAW, 'relay', wire, 'room-v2'); });
+    await receive(wires[0]); await receive(wires[0]); await receive(wires[1]);
+    expect(h.result.current.nodes).toHaveLength(1);
+    expect(h.result.current.nodes[0]).toMatchObject({ id, text: 'hello', reactions: [{ emoji: '👍' }] });
+    expect(h.result.current.nodes[0].roomUnverified).toBeUndefined();
+    storedBytes = editedBytes;
+    await receive(wires[2]);
+    expect(h.result.current.nodes[0].text).toBe('updated');
+    await receive(wires[3]);
+    expect(h.result.current.nodes[0].deleted).toBe(true);
+    expectLogged('room-v2', wires);
+    h.unmount();
+  });
+
+  it('rejects every kind in another room, as is or with the room rewritten', async () => {
+    const { id, wires } = await emitAll('room-v2');
+    const author = wires[0].fromId as string;
+    const h = renderHook(() => usePostStream('room-other', 'chat', 'Bob'));
+    appendPost({ id, roomId: 'room-other', surface: 'chat', parentId: null, kind: 'text', cid: 'body',
+      fromId: author, fromName: 'Alice', timestamp: 1, text: 'original', reactions: [] });
+    await act(async () => {
+      for (const wire of wires) {
+        await eventListener?.(EVENT_RAW, 'peer', wire, 'room-other');
+        await eventListener?.(EVENT_RAW, 'peer', { ...wire, collection: 'tc-chat:room:room-other' }, 'room-other');
+      }
+      await tick();
+    });
+    expect(loadWireLog('room-other')).toEqual([]);
+    expect(loadPosts('chat', 'room-other')).toEqual([expect.objectContaining({ id, text: 'original', reactions: [] })]);
+    h.unmount();
+  });
+
+  it('repairs an incomplete post from a logged v2 envelope', async () => {
+    const { id, wires } = await emitAll('room-v2');
+    appendWireLog('room-v2', wires[0]);
+    appendPost({ id, roomId: 'room-v2', surface: 'chat', parentId: null, kind: 'text', cid: 'cid-new',
+      fromId: wires[0].fromId as string, fromName: 'Alice', timestamp: 1, reactions: [] });
+    const h = renderHook(() => usePostStream('room-v2', 'chat', 'Bob'));
+    await waitFor(() => expect(h.result.current.nodes[0]?.text).toBe('hello'));
+    h.unmount();
+  });
+
+  it('still reads v1 history, marking posts whose signature names no room', async () => {
+    const peer = await createRemotePeer();
+    const h = renderHook(() => usePostStream('room-v2', 'chat', 'Bob'));
+    const base = { type: 'tc-chat:post', surface: 'chat', parentId: null, kind: 'media', cid: 'body', fromId: peer.did, fromName: 'Al', timestamp: 3 };
+    for (const fields of [{ ...base, id: 'old' }, { ...base, id: 'bound', roomId: 'room-v2' }]) {
+      const wire = { ...fields, signature: await peer.sign(fields) };
+      await act(async () => { await eventListener?.(EVENT_RAW, 'peer', wire, 'room-v2'); });
+    }
+    expect(h.result.current.nodes.map(n => [n.id, n.roomUnverified])).toEqual([['old', true], ['bound', undefined]]);
+    h.unmount();
+  });
+});

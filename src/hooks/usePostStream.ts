@@ -32,9 +32,11 @@ import {
   type PostSurface,
   type PostKind,
   type ReactionOp,
+  type SignedWire,
 } from "../lib/chatStore";
 import { ensureDidIdentity } from "../crypto/didIdentity";
-import { signWireFields, verifyWire } from "../lib/wireSign";
+import { signPostWire, verifyWire } from "../lib/wireSign";
+import { isRoomUnverified, wireView, wireViewInRoom } from "../lib/postEnvelope";
 import type { TcStorageFileEntry } from "../interop/tcStorageFiles";
 import { resolveTcStorageFileContent } from "../interop/tcStorageContent";
 import { DEFAULT_TEXT_CHANNEL_ID, isChannelId, newId, roomSupportsChannels } from "../lib/util";
@@ -181,9 +183,11 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     // id itself — no derived/obscured channel id.
     const channelId = roomId;
 
-    async function hydratePost(wire: PostWire) {
+    // Each handler takes the flat view it reads and the signed original it
+    // verifies and logs. The two are the same object for a v1 wire.
+    async function hydratePost(wire: PostWire, signed: SignedWire) {
       try {
-        if (!(await verifyWire(wire))) {
+        if (!(await verifyWire(signed))) {
           console.warn("discarding post with invalid signature", wire.id);
           return;
         }
@@ -193,7 +197,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
         if (cancelled || isMuted(wire.fromId)) return;
         if (wire.channel !== undefined &&
             (surface !== "chat" || !roomSupportsChannels(roomId) || !isChannelId(wire.channel))) return;
-        appendWireLog(roomId!, wire);
+        appendWireLog(roomId!, signed);
         const identity = await ensureDidIdentity();
         // wire.enc is untrusted input off the wire — validate its shape
         // before ever handing it to the cipher. A malformed enc is treated
@@ -260,6 +264,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
             mimeType: wire.mimeType,
             fileName: wire.fileName,
             fileSize: wire.fileSize,
+            ...(isRoomUnverified(wire) ? { roomUnverified: true } : {}),
             reactions: [],
           }),
         );
@@ -268,16 +273,16 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       }
     }
 
-    async function hydrateReaction(wire: ReactionWire) {
+    async function hydrateReaction(wire: ReactionWire, signed: SignedWire) {
       try {
-        if (!(await verifyWire(wire))) {
+        if (!(await verifyWire(signed))) {
           console.warn("discarding reaction with invalid signature", wire.id);
           return;
         }
         // Same drop as posts: a muted peer can't put an emoji on our screen.
         // Edits and deletes are deliberately NOT dropped (see below).
         if (isMuted(wire.fromId)) return;
-        appendWireLog(roomId!, wire);
+        appendWireLog(roomId!, signed);
         const identity = await ensureDidIdentity();
         if (cancelled) return;
         applyReaction(
@@ -303,13 +308,13 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     // honouring them keeps local state truthful about content the peer has
     // retracted — and a mute exists to stop someone reaching you, never to
     // pin their words in place after they've deleted them.
-    async function hydratePostEdit(wire: PostEditWire) {
+    async function hydratePostEdit(wire: PostEditWire, signed: SignedWire) {
       try {
-        if (!(await verifyWire(wire))) {
+        if (!(await verifyWire(signed))) {
           console.warn("discarding post edit with invalid signature", wire.id);
           return;
         }
-        appendWireLog(roomId!, wire);
+        appendWireLog(roomId!, signed);
         let enc: PostEnc | undefined;
         if (wire.enc !== undefined) {
           if (!isPostEnc(wire.enc)) {
@@ -350,13 +355,13 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       }
     }
 
-    async function hydratePostDelete(wire: PostDeleteWire) {
+    async function hydratePostDelete(wire: PostDeleteWire, signed: SignedWire) {
       try {
-        if (!(await verifyWire(wire))) {
+        if (!(await verifyWire(signed))) {
           console.warn("discarding post delete with invalid signature", wire.id);
           return;
         }
-        appendWireLog(roomId!, wire);
+        appendWireLog(roomId!, signed);
         if (cancelled) return;
         // Peek whether this delete will actually take effect BEFORE applying
         // it, so a forged delete from a non-author (rejected by
@@ -392,47 +397,38 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
      */
     async function repairIncompletePosts() {
       const byId = new Map(loadPosts(surface, roomId!).map((p) => [p.id, p]));
-      const stale = loadWireLog(roomId!).filter((w): w is PostWire => {
-        if (w.type !== "tc-chat:post" || (w as PostWire).surface !== surface) return false;
-        const stored = typeof w.id === "string" ? byId.get(w.id) : undefined;
+      const stale = loadWireLog(roomId!).filter((signed) => {
+        const w = wireView(signed) as PostWire | null;
+        if (w?.type !== "tc-chat:post" || w.surface !== surface) return false;
+        const stored = byId.get(w.id);
         if (!stored || stored.deleted) return false;
         // Encrypted body stored without the key that opens it...
-        if ((w as PostWire).enc !== undefined && stored.enc === undefined) return true;
+        if (w.enc !== undefined && stored.enc === undefined) return true;
         // ...or a structured body that never made it in at all.
         return structuredKind(stored.kind) && stored.text === undefined && stored.title === undefined;
       });
       // Sequential on purpose: each one may hit the swarm, and a room opened
       // after a long absence can have a lot of them.
-      for (const wire of stale) {
+      for (const signed of stale) {
         if (cancelled) return;
-        await hydratePost(wire);
+        await hydratePost(wireView(signed) as PostWire, signed);
       }
     }
 
     const unsubscribe = subscribeEvent((eventType, _fromId, payload, evtRoomId) => {
       if (!isRawEvent(eventType)) return;
       if (evtRoomId !== channelId) return; // not this room's traffic
-      const decoded = decodeRawPayload(payload) as
-        | PostWire
-        | ReactionWire
-        | PostEditWire
-        | PostDeleteWire
-        | null;
-      if (decoded && decoded.roomId !== undefined && decoded.roomId !== evtRoomId) return;
-      if (decoded?.type === "tc-chat:post" && (decoded as PostWire).surface === surface) {
-        return hydratePost(decoded as PostWire);
-      } else if (decoded?.type === "tc-chat:reaction") {
-        return hydrateReaction(decoded as ReactionWire);
-      } else if (
-        decoded?.type === "tc-chat:post-edit" &&
-        (decoded as PostEditWire).surface === surface
-      ) {
-        return hydratePostEdit(decoded as PostEditWire);
-      } else if (
-        decoded?.type === "tc-chat:post-delete" &&
-        (decoded as PostDeleteWire).surface === surface
-      ) {
-        return hydratePostDelete(decoded as PostDeleteWire);
+      const signed = decodeRawPayload(payload) as SignedWire;
+      // Null also for a wire signed for another room.
+      const wire = wireViewInRoom(signed, evtRoomId);
+      if (wire?.type === "tc-chat:post" && wire.surface === surface) {
+        return hydratePost(wire as PostWire, signed);
+      } else if (wire?.type === "tc-chat:reaction") {
+        return hydrateReaction(wire as ReactionWire, signed);
+      } else if (wire?.type === "tc-chat:post-edit" && wire.surface === surface) {
+        return hydratePostEdit(wire as PostEditWire, signed);
+      } else if (wire?.type === "tc-chat:post-delete" && wire.surface === surface) {
+        return hydratePostDelete(wire as PostDeleteWire, signed);
       }
     });
 
@@ -499,7 +495,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       cid,
       enc,
     };
-    const wire: PostWire = { ...unsigned, signature: await signWireFields(unsigned) };
+    const wire = await signPostWire(unsigned);
     await publishPost(wire, {
       id,
       roomId,
@@ -546,7 +542,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       enc,
       ...meta,
     };
-    const wire: PostWire = { ...unsigned, signature: await signWireFields(unsigned) };
+    const wire = await signPostWire(unsigned);
     await publishPost(wire, {
       id,
       roomId,
@@ -602,7 +598,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       enc,
       ...meta,
     };
-    const wire: PostWire = { ...unsigned, signature: await signWireFields(unsigned) };
+    const wire = await signPostWire(unsigned);
     await publishPost(wire, {
       id,
       roomId,
@@ -627,7 +623,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     }
   }
 
-  async function publishPost(wire: PostWire, optimistic: Omit<PostNode, "reactions">) {
+  async function publishPost(wire: SignedWire, optimistic: Omit<PostNode, "reactions">) {
     const node = await getNode();
     // Room-scoped so the wire only reaches peers in this room's swarm.
     node.sendMessage(null, wire, DELIVERY_RELIABLE, roomId!);
@@ -656,11 +652,11 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       fromName: localNameRef.current,
       timestamp,
     };
-    const wire: ReactionWire = { ...unsigned, signature: await signWireFields(unsigned) };
+    const wire = await signPostWire(unsigned);
     node.sendMessage(null, wire, DELIVERY_RELIABLE, roomId);
     appendWireLog(roomId, wire);
     applyReaction(roomId, targetId, { emoji, fromId: identity.did, fromName: "自分" }, op,
-      { timestamp: wire.timestamp, id: wire.id });
+      { timestamp: unsigned.timestamp, id: unsigned.id });
     refreshPublishedNodes();
   }
 
@@ -763,7 +759,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       fromName: localNameRef.current,
       timestamp,
     };
-    const wire: PostEditWire = { ...unsigned, signature: await signWireFields(unsigned) };
+    const wire = await signPostWire(unsigned);
     const node = await getNode();
     // Room-scoped so the wire only reaches peers in this room's swarm.
     node.sendMessage(null, wire, DELIVERY_RELIABLE, roomId);
@@ -774,7 +770,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       text: body.text,
       title: body.title,
       editedAt: timestamp,
-      editId: wire.id,
+      editId: unsigned.id,
       startsAt: body.startsAt,
       endsAt: body.endsAt,
       location: body.location,
@@ -801,7 +797,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       fromName: localNameRef.current,
       timestamp: Date.now(),
     };
-    const wire: PostDeleteWire = { ...unsigned, signature: await signWireFields(unsigned) };
+    const wire = await signPostWire(unsigned);
     const node = await getNode();
     node.sendMessage(null, wire, DELIVERY_RELIABLE, roomId);
     appendWireLog(roomId, wire);

@@ -345,6 +345,11 @@ export function MessageBubble(props: {
       )}
     </button>
   );
+  // The author is verified either way; older posts just don't say which room
+  // they were signed for.
+  const verifiedTitle = t(message.roomUnverified ? "chat.verifiedRoomUnknown" : "chat.verifiedAs", {
+    did: shortDid(message.fromId),
+  });
   const editedMark = message.editedAt !== undefined && (
     <span class="msg-edited">{t("common.edited")}</span>
   );
@@ -414,7 +419,7 @@ export function MessageBubble(props: {
             </button>
             <span class="msg-time">{formatTime(message.timestamp)}</span>
             {editedMark}
-            <span class="bubble-verified" title={t("chat.verifiedAs", { did: shortDid(message.fromId) })}>
+            <span class="bubble-verified" title={verifiedTitle}>
               <BadgeCheck size={13} />
             </span>
             {actions}
@@ -464,7 +469,7 @@ export function MessageBubble(props: {
           </div>
           <div class="bubble-meta">
             {editedMark}
-            <span class="bubble-verified" title={t("chat.verifiedAs", { did: shortDid(message.fromId) })}>
+            <span class="bubble-verified" title={verifiedTitle}>
               <BadgeCheck size={12} />
             </span>
             <span class="bubble-time">{formatTime(message.timestamp)}</span>

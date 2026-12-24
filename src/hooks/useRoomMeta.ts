@@ -26,6 +26,8 @@ import {
 
 interface RoomMetaWire extends Record<string, unknown> {
   type: "tc-chat:room-meta";
+  /** Absent on wires from older versions, which can't be tied to a room. */
+  roomId?: string;
   fromId: string;
   name: string;
   iconCid: string;
@@ -42,6 +44,7 @@ async function broadcastRoomMeta(
   const identity = await ensureDidIdentity();
   const unsigned = {
     type: "tc-chat:room-meta" as const,
+    roomId: channelId,
     fromId: identity.did,
     name: meta.name || "",
     iconCid: meta.iconCid || "",
@@ -92,7 +95,9 @@ export function useRoomMeta(roomId: string | null): {
       if (!isRawEvent(eventType)) return;
       if (evtRoomId && evtRoomId !== channelId) return; // another room's meta
       const decoded = decodeRawPayload(payload) as RoomMetaWire | null;
-      if (decoded?.type === "tc-chat:room-meta") handleWire(decoded);
+      if (decoded?.type !== "tc-chat:room-meta") return;
+      if (decoded.roomId !== undefined && decoded.roomId !== channelId) return; // signed for another room
+      void handleWire(decoded);
     });
 
     // Re-announce what we already know on join too, not just to new

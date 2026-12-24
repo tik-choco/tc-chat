@@ -80,6 +80,7 @@ export const zh: Messages = {
     deleteMessageConfirm: "确定要删除这条消息吗？此操作无法撤销。",
     viewProfile: "查看 {name} 的资料",
     verifiedAs: "已验证：{did}",
+    verifiedRoomUnknown: "已验证：{did}（未确认房间）",
     // MessageInput
     attachFile: "添加附件",
     pickFromStorage: "从 tc-storage 中选择",
