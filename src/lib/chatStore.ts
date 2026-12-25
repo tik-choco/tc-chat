@@ -116,7 +116,8 @@ export interface PostNode {
   editedAt?: number;
   /** Signed edit id, used to order edits with equal timestamps. */
   editId?: string;
-  /** The author's signature doesn't name a room (older posts, some bots), so it may come from another one. */
+  /** The author's signature doesn't name a room (older posts, some bots), so it may come from another one.
+   * loadPosts fills this in for posts stored before it was recorded. */
   roomUnverified?: boolean;
   reactions: Reaction[];
 }
@@ -276,12 +277,23 @@ export function loadPosts(surface: PostSurface, roomId: string): PostNode[] {
     posts = [];
   }
   const reactions = loadReactionIndex(roomId);
+  // Posts stored before roomUnverified was recorded: the signed original says
+  // whether it names this room. Without one there is nothing to go by.
+  const roomBound = posts.some((p) => p.roomUnverified === undefined) ? roomBoundPosts(roomId) : undefined;
   return posts.map((p) => ({
     ...p,
+    roomUnverified: p.roomUnverified ?? roomBound?.get(p.id) !== p.fromId,
     surface,
     parentId: p.parentId ?? null,
     reactions: reactions[p.id] ?? [],
   }));
+}
+
+/** Post id -> author, for logged wires whose signature names this room (they were verified before being logged). */
+function roomBoundPosts(roomId: string): Map<unknown, unknown> {
+  return new Map(loadWireLog(roomId).map(wireView)
+    .filter((view) => view?.type === "tc-chat:post" && view.roomId === roomId)
+    .map((view) => [view!.id, view!.fromId]));
 }
 
 function trimPosts(surface: PostSurface, roomId: string, posts: PostNode[]): PostNode[] {

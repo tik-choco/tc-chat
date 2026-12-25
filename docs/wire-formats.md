@@ -16,7 +16,8 @@ tc-chat が部屋に流す JSON の一覧と、署名・部屋の確認方法。
 | `tc-chat:friend-request`、`friend-response`、`friend-cancel` | なし（宛先は `toDid`） | - | - | しない |
 
 v1 の `roomId` は途中から付けたもの。それより前の投稿と、mistl の bot の投稿には無い。
-欄のない投稿も読めるが、認証バッジの説明に「部屋の確認なし」と出し、`PostNode.roomUnverified` に記録する。
+欄のない投稿も読めるが、認証バッジを別のアイコンにして「部屋の確認なし」と説明を付け、`PostNode.roomUnverified` に記録する。
+この記録ができる前に保存した投稿は、手元に残る署名付きの原本で判定する。原本がなければ「部屋の確認なし」とする。
 
 ## 署名なし
 

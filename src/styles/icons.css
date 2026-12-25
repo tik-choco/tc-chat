@@ -75,3 +75,7 @@ svg.lucide {
 .bubble-verified {
   color: var(--primary);
 }
+
+.bubble-verified--room-unknown {
+  color: var(--text-muted);
+}

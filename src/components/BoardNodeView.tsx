@@ -3,12 +3,13 @@ import type { JSX } from "preact";
 import type { NodeTree } from "../lib/boardTree";
 import type { CreatePostInput } from "../hooks/usePostStream";
 import { useT } from "../lib/i18n";
-import { formatTime, shortDid } from "../lib/util";
+import { formatTime } from "../lib/util";
 import { identityFor, type ProfileDirectory } from "../lib/profileDirectory";
 import { resolveStorageUrl } from "../lib/mediaUrl";
 import type { PostEnc } from "../crypto/postCipher";
 import { makeThumbnail, type ThumbResult } from "../lib/imageThumb";
 import { Avatar } from "./Avatar";
+import { VerifiedBadge } from "./VerifiedBadge";
 import { ReactionBar } from "./ReactionBar";
 import { NodeComposer } from "./NodeComposer";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -205,12 +206,7 @@ export function BoardNodeView(props: {
             <span class="board-node-name">{name}</span>
             {isProject && depth === 0 && <span class="board-node-badge">{t("board.recruit")}</span>}
             <span class="board-node-time">{formatTime(node.timestamp)}</span>
-            <span
-              class="bubble-verified"
-              title={t("board.verifiedTooltip", { did: shortDid(node.fromId) })}
-            >
-              ✓
-            </span>
+            <VerifiedBadge post={node} size={13} />
           </header>
 
           {node.deleted ? (

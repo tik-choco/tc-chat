@@ -264,7 +264,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
             mimeType: wire.mimeType,
             fileName: wire.fileName,
             fileSize: wire.fileSize,
-            ...(isRoomUnverified(wire) ? { roomUnverified: true } : {}),
+            roomUnverified: isRoomUnverified(wire),
             reactions: [],
           }),
         );
@@ -628,7 +628,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     // Room-scoped so the wire only reaches peers in this room's swarm.
     node.sendMessage(null, wire, DELIVERY_RELIABLE, roomId!);
     appendWireLog(roomId!, wire);
-    refreshPublishedNodes(appendPost({ ...optimistic, reactions: [] }));
+    refreshPublishedNodes(appendPost({ ...optimistic, roomUnverified: false, reactions: [] }));
   }
 
   async function toggleReaction(targetId: string, emoji: string) {

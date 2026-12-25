@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Paperclip, BadgeCheck, Pencil, Trash2, Maximize2, Reply, CornerUpLeft } from "lucide-preact";
+import { Paperclip, Pencil, Trash2, Maximize2, Reply, CornerUpLeft } from "lucide-preact";
 import type { ChatMessage } from "../lib/chatStore";
 import { resolveStorageUrl, invalidateStorageUrl } from "../lib/mediaUrl";
-import { formatBytes, formatTime, shortDid } from "../lib/util";
+import { formatBytes, formatTime } from "../lib/util";
 import { identityFor, type ProfileDirectory } from "../lib/profileDirectory";
 import { useT, type TFunc } from "../lib/i18n";
 import { extractHttpUrls } from "../lib/linkPreview";
 import { Avatar } from "./Avatar";
+import { VerifiedBadge } from "./VerifiedBadge";
 import { ReactionBar } from "./ReactionBar";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { LinkPreviewCard } from "./LinkPreviewCard";
@@ -345,11 +346,6 @@ export function MessageBubble(props: {
       )}
     </button>
   );
-  // The author is verified either way; older posts just don't say which room
-  // they were signed for.
-  const verifiedTitle = t(message.roomUnverified ? "chat.verifiedRoomUnknown" : "chat.verifiedAs", {
-    did: shortDid(message.fromId),
-  });
   const editedMark = message.editedAt !== undefined && (
     <span class="msg-edited">{t("common.edited")}</span>
   );
@@ -419,9 +415,7 @@ export function MessageBubble(props: {
             </button>
             <span class="msg-time">{formatTime(message.timestamp)}</span>
             {editedMark}
-            <span class="bubble-verified" title={verifiedTitle}>
-              <BadgeCheck size={13} />
-            </span>
+            <VerifiedBadge post={message} size={13} />
             {actions}
           </div>
           {quotedHeader}
@@ -469,9 +463,7 @@ export function MessageBubble(props: {
           </div>
           <div class="bubble-meta">
             {editedMark}
-            <span class="bubble-verified" title={verifiedTitle}>
-              <BadgeCheck size={12} />
-            </span>
+            <VerifiedBadge post={message} size={12} />
             <span class="bubble-time">{formatTime(message.timestamp)}</span>
           </div>
         </div>
