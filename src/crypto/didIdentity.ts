@@ -11,9 +11,11 @@
 //
 // ensureSharedDidIdentity() additionally adopts the shared cross-app DID
 // (see tc-vrm-viewer's src/profile/didIdentity.ts, the canonical shared
-// implementation): the identity record's mistlib storage CID is kept in the
+// implementation): a pointer to the identity record is kept in the
 // non app-namespaced `tc-shared-did-identity-cid-v1` localStorage key, so
-// every tc-* app deployed under the same origin converges on one DID. tc-chat
+// every tc-* app deployed under the same origin converges on one DID. The
+// record holds the private key, so it lives in mistlib's local key-value store
+// (see lib/identityStorage.ts), never in a CID-addressed block. tc-chat
 // prefers the shared identity when present; otherwise it promotes its local
 // identity to the shared store.
 import { base64ToBytes, bytesToBase64, concatBytes, toArrayBuffer } from './cryptoEncoding'
@@ -38,8 +40,11 @@ export type SharedStorageBackend = {
 }
 
 const identityKey = 'tc-chat-did-identity-v1'
-/** Shared (non app-namespaced) localStorage key pointing at the identity record's mistlib storage CID. */
-const sharedIdentityCidKey = 'tc-shared-did-identity-cid-v1'
+/** Shared (non app-namespaced) localStorage key: sharedIdentityKvPointer, or the CID that earlier versions stored. */
+export const sharedIdentityCidKey = 'tc-shared-did-identity-cid-v1'
+/** mistlib key-value entry with the shared record; the same names as mistseed's. */
+export const sharedIdentityKvKey = 'tc-shared-did-identity-v1'
+export const sharedIdentityKvPointer = `kv:${sharedIdentityKvKey}`
 const jsonEncoder = new TextEncoder()
 const jsonDecoder = new TextDecoder()
 const ed25519Algorithm = { name: 'Ed25519' }
@@ -49,7 +54,15 @@ const encoder = new TextEncoder()
 
 export function loadStoredDidIdentity(storage: JsonStorage = localStorage): DidIdentity | undefined {
   try {
-    const parsed = JSON.parse(storage.getItem(identityKey) ?? '') as Partial<DidIdentity>
+    return parseDidIdentity(storage.getItem(identityKey))
+  } catch {
+    return undefined // storage access denied
+  }
+}
+
+export function parseDidIdentity(json: string | null | undefined): DidIdentity | undefined {
+  try {
+    const parsed = JSON.parse(json ?? '') as Partial<DidIdentity>
     if (
       parsed.method === 'did:key' &&
       parsed.keyType === 'Ed25519' &&
@@ -83,7 +96,7 @@ export async function ensureDidIdentity(storage: JsonStorage = localStorage): Pr
 
 /**
  * Resolves the shared cross-app DID identity: the shared mistlib storage
- * record first (via its CID pointer), then this app's local mirror
+ * record first (via its pointer), then this app's local mirror
  * (promoted to the shared store), then a freshly minted identity. Persists
  * the result back to the local mirror so `ensureDidIdentity()` callers
  * elsewhere in the app converge on it. Never throws: backend failures fall
@@ -121,7 +134,7 @@ async function readIdentityViaBackend(backend: SharedStorageBackend, storage: Js
   if (!cid) return undefined
   const bytes = await backend.retrieve(cid)
   if (!bytes) return undefined
-  return loadStoredDidIdentity({ getItem: () => jsonDecoder.decode(bytes), setItem: () => {} })
+  return parseDidIdentity(jsonDecoder.decode(bytes))
 }
 
 async function writeIdentityViaBackend(backend: SharedStorageBackend, storage: JsonStorage, identity: DidIdentity): Promise<void> {

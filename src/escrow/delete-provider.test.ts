@@ -5,7 +5,7 @@ import { deriveEscrowKeys, fromBase64url } from './crypto'
 import { encodeEscrowMessage, parseEscrowMessage, type EscrowMessage } from './protocol'
 import { vector } from './vectors.fixture'
 
-async function providerModel() {
+async function providerModel(putTimeoutMs = 100) {
   const keys = await deriveEscrowKeys(vector.input.app, vector.input.roomId)
   const { sig: _sig, ...unsigned } = vector.head_signed
   const current = await signHead({ ...unsigned, cid: 'bafyreifrf6h4mdpcb26qnfe5rnbmf77yugounz4ul4dfpkctbxc5q7t5uy' }, keys)
@@ -61,7 +61,7 @@ async function providerModel() {
       }
     },
   }
-  const client = new EscrowClient(transport, 'escrow', { putTimeoutMs: 100 })
+  const client = new EscrowClient(transport, 'escrow', { putTimeoutMs })
   await client.join()
   return { client, current, stored, sent, emit, peer, losePutAck, throwAfterPut, loseDeleteAck, deleteRequests, holdDeletes: () => { respondToDelete = false }, resumeDeletes: () => { respondToDelete = true } }
 }
@@ -300,7 +300,9 @@ it.each(['conflict', 'timeout', 'error'] as const)('does not confirm evicted-hea
 }, 30000)
 
 it.each(['put', 'get'] as const)('preserves deletion provenance when per-head provider tracking overflows on %s', async source => {
-  const { client, current, stored, sent, emit, peer } = await providerModel()
+  // 65 deletions verify a signature each; 100 ms is too short for that on a busy machine.
+  // No reply is lost here, so the timeout is never what ends a request.
+  const { client, current, stored, sent, emit, peer } = await providerModel(10_000)
   try {
     peer('a-small', false)
     peer('b-large', false)
