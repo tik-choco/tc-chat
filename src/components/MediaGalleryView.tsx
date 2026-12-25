@@ -7,6 +7,7 @@ import { loadTcStorageFiles, type TcStorageFileEntry } from "../interop/tcStorag
 import { resolveStorageUrl, invalidateStorageUrl } from "../lib/mediaUrl";
 import { formatTime } from "../lib/util";
 import { useT } from "../lib/i18n";
+import { historyMessageKey, type RoomHistoryState } from "../lib/roomHistory";
 import { Avatar } from "./Avatar";
 import { ReactionBar } from "./ReactionBar";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -162,6 +163,7 @@ export function MediaGalleryView(props: {
   localNodeId: string | null;
   items: PostNode[];
   ready: boolean;
+  history?: RoomHistoryState;
   directory: ProfileDirectory;
   onAddFiles: (files: File[]) => void;
   /** May reject: a tc-storage file can't be posted when none of the local
@@ -175,6 +177,7 @@ export function MediaGalleryView(props: {
     localNodeId,
     items,
     ready,
+    history = "ready",
     directory,
     onAddFiles,
     onAddStoredFile,
@@ -292,7 +295,7 @@ export function MediaGalleryView(props: {
         ) : media.length === 0 ? (
           <div class="board-empty gallery-empty">
             <Images size={32} class="gallery-empty-icon" />
-            <p>{t("media.galleryEmpty")}</p>
+            <p>{t(historyMessageKey(history) ?? "media.galleryEmpty")}</p>
             <p class="gallery-empty-hint">{t("media.galleryEmptyHint")}</p>
           </div>
         ) : (

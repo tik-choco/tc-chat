@@ -1,9 +1,32 @@
 .escrow-panel [role="status"] { margin-top: 1rem; }
 .escrow-panel .profile-hint { overflow-wrap: anywhere; }
 
+/* Past-post status: takes only the bar's spare width, so it never moves the tabs. */
+.room-history-status {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: center;
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.35rem;
+}
+.room-history-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0 0.4rem;
+  font-size: 0.8rem;
+  color: var(--text-muted, var(--text));
+}
+.room-history-chip svg { flex: none; }
+.room-history-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-history-spinner { animation: room-history-spin 0.9s linear infinite; }
+@keyframes room-history-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .room-history-spinner { animation: none; } }
+
 /* Room tab bar entry point: an icon button pinned to the far end. */
 .room-vault-btn {
-  margin-left: auto;
   align-self: center;
   display: inline-flex;
   align-items: center;
@@ -34,6 +57,8 @@
 .vault-dot--error { background: #e03131; }
 .vault-dot--off { background: transparent; border: 1px solid var(--border); }
 @media (max-width: 640px) {
+  .room-history-status { flex: 0 0 auto; margin-left: auto; min-width: 1.7rem; }
+  .room-history-label { display: none; }
   .room-vault-btn .btn-label { display: none; }
   .room-vault-btn { padding: 0.35rem 0.5rem; }
 }

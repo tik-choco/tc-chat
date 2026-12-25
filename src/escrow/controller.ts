@@ -10,7 +10,9 @@ import { eligibleRoom } from './config';
 import type { EscrowSetting } from './config';
 import type { SignedWire } from '../lib/chatStore';
 export type EscrowStatus = 'off' | 'searching' | 'restoring' | 'ready' | 'saving' | 'saved' | 'saved-with-omissions' | 'error';
-export interface EscrowView extends EscrowSetting { room: string; status: EscrowStatus; savedAt: number; reason: string; omitted: RoomCheckpoint['omitted']; droppedWires: NonNullable<RoomCheckpoint['droppedWires']> }
+export interface EscrowView extends EscrowSetting { room: string; status: EscrowStatus; savedAt: number; reason: string; omitted: RoomCheckpoint['omitted']; droppedWires: NonNullable<RoomCheckpoint['droppedWires']>;
+  /** The provider's checkpoint held posts, and they were handed to the history receivers. */
+  restoredPosts: boolean }
 export interface RoomEscrowClient {
   readonly providers: ReadonlyMap<string, { maxBlob: number }>;
   join(): Promise<void>; onProvider(cb: () => void): () => void;
@@ -39,7 +41,7 @@ export class RoomEscrowController {
   private maximum?: ReturnType<typeof setTimeout>;
   private retry?: ReturnType<typeof setTimeout>;
   private failures = 0;
-  private viewState: EscrowView = { mode: 'auto', mistlRoom: '', room: '', status: 'searching', savedAt: 0, reason: '', omitted: [], droppedWires: {} };
+  private viewState: EscrowView = { mode: 'auto', mistlRoom: '', room: '', status: 'searching', savedAt: 0, reason: '', omitted: [], droppedWires: {}, restoredPosts: false };
   constructor(privateCtx: Context, transport: EscrowTransportSource, makeClient?: (room: string) => RoomEscrowClient) {
     if (!eligibleRoom(privateCtx.roomId)) throw new Error('Room excluded from escrow');
     this.ctx = privateCtx; this.transport = transport;
@@ -65,7 +67,7 @@ export class RoomEscrowController {
     this.clearTimers(); this.off?.(); this.client?.dispose(); this.client = null;
     this.initialized = false; this.restoring = false; this.head = null; this.hash = null;
     this.remote = emptyCheckpoint(this.ctx.roomId); this.dirty++; this.acked = 0;
-    this.viewState = { ...this.viewState, ...setting, room: '', savedAt: 0, omitted: [], droppedWires: {} };
+    this.viewState = { ...this.viewState, ...setting, room: '', savedAt: 0, omitted: [], droppedWires: {}, restoredPosts: false };
     if (setting.mode === 'off') { this.update('off'); return; }
     this.update('searching');
     try {
@@ -111,6 +113,7 @@ export class RoomEscrowController {
         await restoreCheckpoint(merged, this.transport, w => this.ctx.receive(w), active);
         if (!active()) return;
         this.remote = merged; this.head = latest.head; this.hash = await headHash(latest.head);
+        this.viewState.restoredPosts = (['chat', 'board', 'calendar', 'gallery'] as const).some(b => remote.buckets[b].length > 0);
       }
       this.initialized = true; this.restoring = false; this.failures = 0; this.update('ready'); this.markDirty();
     } catch (error) { if (active()) { this.restoring = false; this.fail(error, generation); } }

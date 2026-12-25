@@ -160,6 +160,7 @@ class ChatNode extends MistNode {
 
 let node: InstanceType<typeof MistNode> | null = null;
 let initPromise: Promise<InstanceType<typeof MistNode>> | null = null;
+const connectedPeers = new Map<string, Set<string>>();
 const eventListeners = new Set<EventListener>();
 const mediaListeners = new Set<MediaListener>();
 
@@ -179,6 +180,7 @@ export async function getNode(): Promise<InstanceType<typeof MistNode>> {
       }
       captureMistBuildInfo();
       n.onEvent((eventType, fromId, payload, roomId) => {
+        trackConnection(eventType, fromId, roomId ?? "");
         if (eventType === EVENT_PEER_CONNECTED && appRooms.has(roomId ?? "")) {
           n.announceTracks(fromId, roomId!);
         } else if (eventType === EVENT_PEER_DISCONNECTED) {
@@ -195,6 +197,19 @@ export async function getNode(): Promise<InstanceType<typeof MistNode>> {
     })();
   }
   return initPromise;
+}
+
+function trackConnection(eventType: number, peerId: string, roomId: string) {
+  if (eventType === EVENT_PEER_CONNECTED) {
+    connectedPeers.set(roomId, (connectedPeers.get(roomId) ?? new Set()).add(peerId));
+  } else if (eventType === EVENT_PEER_DISCONNECTED) {
+    connectedPeers.get(roomId)?.delete(peerId);
+  }
+}
+
+/** Includes peers that connected before the caller mounted (background-joined rooms). */
+export function hasConnectedPeer(roomId: string): boolean {
+  return (connectedPeers.get(roomId)?.size ?? 0) > 0;
 }
 
 /** Returns an unsubscribe function. */
