@@ -243,7 +243,7 @@ export function useMessageAlerts(
           mimeType: wire.mimeType,
           fileName: wire.fileName,
           fileSize: wire.fileSize,
-          ...(isRoomUnverified(wire) ? { roomUnverified: true } : {}),
+          roomUnverified: isRoomUnverified(wire),
           reactions: [],
         });
       }

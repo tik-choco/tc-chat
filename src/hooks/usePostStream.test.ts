@@ -1384,6 +1384,7 @@ describe('Signed Envelope v2 posts', () => {
     const h = renderHook(() => usePostStream(room, 'chat', 'Alice'));
     await act(async () => { await h.result.current.createPost({ parentId: null, kind: 'text', text: 'hello' }); });
     const id = h.result.current.nodes[0].id;
+    expect(h.result.current.nodes[0].roomUnverified).toBe(false);
     storedBytes = storage_add.mock.calls[0][1];
     await act(async () => { await h.result.current.toggleReaction(id, '👍'); });
     await act(async () => { await h.result.current.editPost(id, { text: 'updated' }); });
@@ -1404,7 +1405,7 @@ describe('Signed Envelope v2 posts', () => {
     await receive(wires[0]); await receive(wires[0]); await receive(wires[1]);
     expect(h.result.current.nodes).toHaveLength(1);
     expect(h.result.current.nodes[0]).toMatchObject({ id, text: 'hello', reactions: [{ emoji: '👍' }] });
-    expect(h.result.current.nodes[0].roomUnverified).toBeUndefined();
+    expect(h.result.current.nodes[0].roomUnverified).toBe(false);
     storedBytes = editedBytes;
     await receive(wires[2]);
     expect(h.result.current.nodes[0].text).toBe('updated');
@@ -1450,7 +1451,7 @@ describe('Signed Envelope v2 posts', () => {
       const wire = { ...fields, signature: await peer.sign(fields) };
       await act(async () => { await eventListener?.(EVENT_RAW, 'peer', wire, 'room-v2'); });
     }
-    expect(h.result.current.nodes.map(n => [n.id, n.roomUnverified])).toEqual([['old', true], ['bound', undefined]]);
+    expect(h.result.current.nodes.map(n => [n.id, n.roomUnverified])).toEqual([['old', true], ['bound', false]]);
     h.unmount();
   });
 });

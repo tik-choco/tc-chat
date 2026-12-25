@@ -662,6 +662,37 @@ describe("chatStore", () => {
     expect(loadLastView()).toEqual({ roomId: "r", tab: "chat", threadId: null, channelId: null });
   });
 
+  describe("posts stored before the room check was recorded", () => {
+    const stored = (id: string) => {
+      const { reactions: _reactions, ...bare } = post({ id, roomId: "r-old", fromId: "did:a" });
+      return bare;
+    };
+    const wire = (id: string, extra: Record<string, unknown> = {}) =>
+      ({ type: "tc-chat:post", surface: "board", id, fromId: "did:a", timestamp: 1, signature: "s", ...extra });
+    const flags = () => loadPosts("board", "r-old").map((p) => [p.id, p.roomUnverified]);
+
+    it("reads the answer from the signed original, and assumes nothing without one", () => {
+      localStorage.setItem("tc-chat:board-nodes:r-old",
+        JSON.stringify(["bound", "v2", "unbound", "elsewhere", "other-author", "no-wire"].map(stored)));
+      appendWireLog("r-old", wire("bound", { roomId: "r-old" }));
+      appendWireLog("r-old", { v: 2, kind: "record", type: "tc-chat:post", collection: "tc-chat:room:r-old",
+        recordId: "v2", rev: 1, op: "put", ts: 1, fromId: "did:a", signature: "s", body: { surface: "board" } });
+      appendWireLog("r-old", wire("unbound"));
+      appendWireLog("r-old", wire("elsewhere", { roomId: "r-else" }));
+      appendWireLog("r-old", wire("other-author", { roomId: "r-old", fromId: "did:b" }));
+      expect(flags()).toEqual([["bound", false], ["v2", false], ["unbound", true],
+        ["elsewhere", true], ["other-author", true], ["no-wire", true]]);
+    });
+
+    it("keeps the answer after the signed original ages out of the log", () => {
+      localStorage.setItem("tc-chat:board-nodes:r-old", JSON.stringify([stored("bound")]));
+      appendWireLog("r-old", wire("bound", { roomId: "r-old" }));
+      appendPost(post({ id: "new", roomId: "r-old", timestamp: 200, roomUnverified: false }));
+      localStorage.removeItem("tc-chat:wirelog2:board:r-old");
+      expect(flags()).toEqual([["bound", false], ["new", false]]);
+    });
+  });
+
   describe("the global room is ephemeral", () => {
     it("never writes global room posts to localStorage, but still round-trips them in-memory", () => {
       appendPost(post({ id: "g1", roomId: GLOBAL_ROOM_ID, surface: "chat", text: "hi" }));

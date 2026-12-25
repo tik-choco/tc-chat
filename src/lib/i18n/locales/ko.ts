@@ -140,7 +140,6 @@ export const ko: Messages = {
     replies: "답글 {count}개",
     showReplies: "답글 {count}개 보기",
     postDeleted: "삭제된 게시글입니다",
-    verifiedTooltip: "인증됨: {did}",
     deleteHint: "삭제 (Shift+클릭 시 확인 없이 삭제)",
     deletePostTitle: "게시글 삭제",
     deletePostMessage: "이 게시글을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",

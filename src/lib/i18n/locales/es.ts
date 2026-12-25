@@ -144,7 +144,6 @@ export const es: Messages = {
     replies: "{count} respuestas",
     showReplies: "Mostrar {count} respuestas",
     postDeleted: "Esta publicación fue eliminada",
-    verifiedTooltip: "Verificado: {did}",
     deleteHint: "Eliminar (Shift+clic para omitir la confirmación)",
     deletePostTitle: "Eliminar publicación",
     deletePostMessage: "¿Eliminar esta publicación? Esta acción no se puede deshacer.",

@@ -98,6 +98,7 @@ export async function sendInviteDm(roomId: string, fromName: string, text: strin
     cid,
     enc,
     text,
+    roomUnverified: false,
     reactions: [],
   });
 }

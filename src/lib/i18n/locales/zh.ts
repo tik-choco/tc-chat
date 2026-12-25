@@ -140,7 +140,6 @@ export const zh: Messages = {
     replies: "{count} 条回复",
     showReplies: "显示 {count} 条回复",
     postDeleted: "此帖子已被删除",
-    verifiedTooltip: "已验证：{did}",
     deleteHint: "删除（按住 Shift 点击可跳过确认）",
     deletePostTitle: "删除帖子",
     deletePostMessage: "确定要删除这条帖子吗？此操作无法撤销。",

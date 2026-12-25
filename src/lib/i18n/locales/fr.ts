@@ -144,7 +144,6 @@ export const fr: Messages = {
     replies: "{count} réponses",
     showReplies: "Afficher {count} réponses",
     postDeleted: "Cette publication a été supprimée",
-    verifiedTooltip: "Vérifié : {did}",
     deleteHint: "Supprimer (Maj+clic pour ignorer la confirmation)",
     deletePostTitle: "Supprimer la publication",
     deletePostMessage: "Supprimer cette publication ? Cette action est irréversible.",
