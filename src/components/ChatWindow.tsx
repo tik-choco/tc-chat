@@ -20,6 +20,7 @@ import type { useVideoCall } from "../hooks/useVideoCall";
 import { loadMediaCaution, saveMediaCaution } from "../lib/chatStore";
 import { DEFAULT_TEXT_CHANNEL_ID, GLOBAL_ROOM_ID } from "../lib/util";
 import { useT, type TFunc } from "../lib/i18n";
+import { historyMessageKey, type RoomHistoryState } from "../lib/roomHistory";
 
 // How long a jumped-to message stays visually flashed (see chat.css's
 // .msg-row--flash / .bubble-row--flash) before returning to normal.
@@ -79,6 +80,7 @@ export function ChatWindow(props: {
   localNodeId: string | null;
   messages: ChatMessage[];
   ready: boolean;
+  history?: RoomHistoryState;
   chatDisplay: ChatDisplay;
   directory: ProfileDirectory;
   peers: Peer[];
@@ -123,6 +125,7 @@ export function ChatWindow(props: {
     localNodeId,
     messages: roomMessages,
     ready,
+    history = "ready",
     chatDisplay,
     directory,
     peers,
@@ -367,7 +370,7 @@ export function ChatWindow(props: {
           localStream={videoCall.localStream}
           onOpenProfile={onOpenProfile}
         />
-        {messages.length === 0 && <p class="chat-empty">{t("chat.noMessages")}</p>}
+        {messages.length === 0 && <p class="chat-empty">{t(historyMessageKey(history) ?? "chat.noMessages")}</p>}
         {messages.map((m, i) => (
           <Fragment key={m.id}>
             {needsDateDivider(messages, i) && (

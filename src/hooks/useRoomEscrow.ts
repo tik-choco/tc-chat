@@ -8,7 +8,7 @@ import { RoomEscrowRegistry } from '../escrow/registry';
 import type { EscrowView } from '../escrow/controller';
 import { parseConfig, eligibleRoom } from '../escrow/config';
 import type { EscrowConfig, EscrowMode } from '../escrow/config';
-const initial: EscrowView = { mode: 'auto', mistlRoom: '', room: '', status: 'searching', savedAt: 0, reason: '', omitted: [], droppedWires: {} };
+const initial: EscrowView = { mode: 'auto', mistlRoom: '', room: '', status: 'searching', savedAt: 0, reason: '', omitted: [], droppedWires: {}, restoredPosts: false };
 export function useRoomEscrow(roomId: string | null, acceptedDmRooms: string[] = []) {
   const [view, setView] = useState<EscrowView>(initial);
   const [config, setConfig] = useState<EscrowConfig | null>(null);

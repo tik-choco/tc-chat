@@ -53,6 +53,8 @@ const ja = {
   gifAttribution: "Powered by GIPHY",
   // ChatWindow
   noMessages: "まだメッセージがありません",
+  historyLoading: "過去の投稿を読み込み中…",
+  historyUnavailable: "過去の投稿を取得できません",
   globalRoomBadge: "公開",
   globalRoomWarning:
     "グローバルルームは誰でも参加できる公開スペースです。送信した内容は参加者全員に見られます。",
@@ -114,6 +116,8 @@ const en: typeof ja = {
   gifSaveKey: "Save",
   gifAttribution: "Powered by GIPHY",
   noMessages: "No messages yet",
+  historyLoading: "Loading past posts…",
+  historyUnavailable: "Past posts unavailable",
   globalRoomBadge: "Public",
   globalRoomWarning:
     "The global room is open to everyone — anything you send here is visible to all participants.",

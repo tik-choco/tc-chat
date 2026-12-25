@@ -1,12 +1,13 @@
 import "../styles/escrow.css";
 import type { ComponentChildren, ComponentProps } from "preact";
-import { Menu, MessageCircle, LayoutList, CalendarDays, Images, DatabaseBackup } from "lucide-preact";
+import { Menu, MessageCircle, LayoutList, CalendarDays, Images, DatabaseBackup, LoaderCircle, CloudOff } from "lucide-preact";
 import { ChatWindow } from "./ChatWindow";
 import { ProjectBoard } from "./ProjectBoard";
 import { CalendarView } from "./CalendarView";
 import { MediaGalleryView } from "./MediaGalleryView";
 import { useT } from "../lib/i18n";
 import type { RoomTab } from "../lib/util";
+import { historyMessageKey, type RoomHistoryState } from "../lib/roomHistory";
 import type { EscrowStatus } from "../escrow/controller";
 
 // Re-exported so tab consumers don't need to know the type lives in util
@@ -18,6 +19,8 @@ export function RoomContent(props: {
   onOpenEscrow?: () => void;
   /** Current distributed-vault status, shown as a dot on the vault button. */
   escrowStatus?: EscrowStatus;
+  /** Whether past posts have been obtained from peers or the vault. */
+  history?: RoomHistoryState;
   onChangeTab: (tab: RoomTab) => void;
   /** Mobile only: opens the off-canvas sidebar drawer. */
   onOpenSidebar: () => void;
@@ -30,6 +33,7 @@ export function RoomContent(props: {
 }) {
   const {
     tab,
+    history = "ready",
     onChangeTab,
     onOpenSidebar,
     banner,
@@ -39,6 +43,7 @@ export function RoomContent(props: {
     galleryProps,
   } = props;
   const t = useT();
+  const historyKey = historyMessageKey(history);
   return (
     <div class="room-content">
       <div class="room-tabs">
@@ -86,6 +91,14 @@ export function RoomContent(props: {
           <Images size={16} />
           <span class="tab-label">{t("chat.galleryTab")}</span>
         </button>
+        <span class="room-history-status" role="status">
+          {historyKey && (
+            <span class="room-history-chip" title={t(historyKey)}>
+              {history === "loading" ? <LoaderCircle size={14} class="room-history-spinner" /> : <CloudOff size={14} />}
+              <span class="room-history-label">{t(historyKey)}</span>
+            </span>
+          )}
+        </span>
         {props.onOpenEscrow && (
           // Not a tab (it opens a dialog), so it sits apart at the far end of
           // the bar as an icon button; the dot mirrors the vault's status.
@@ -105,13 +118,13 @@ export function RoomContent(props: {
       {banner}
       <div class="room-content-body">
         {tab === "chat" ? (
-          <ChatWindow {...chatWindowProps} />
+          <ChatWindow {...chatWindowProps} history={history} />
         ) : tab === "board" ? (
-          <ProjectBoard {...boardProps} />
+          <ProjectBoard {...boardProps} history={history} />
         ) : tab === "calendar" ? (
-          <CalendarView {...calendarProps} />
+          <CalendarView {...calendarProps} history={history} />
         ) : (
-          <MediaGalleryView {...galleryProps} />
+          <MediaGalleryView {...galleryProps} history={history} />
         )}
       </div>
     </div>

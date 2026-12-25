@@ -3,6 +3,7 @@ import { CalendarDays, Plus } from "lucide-preact";
 import type { PostNode } from "../lib/chatStore";
 import type { ProfileDirectory } from "../lib/profileDirectory";
 import { useT } from "../lib/i18n";
+import { historyMessageKey, type RoomHistoryState } from "../lib/roomHistory";
 import { groupByDate, isPastDay, formatEventDay } from "../lib/agenda";
 import { CalendarEventComposer, type EventFormValues } from "./CalendarEventComposer";
 import { CalendarEventRow } from "./CalendarEventRow";
@@ -15,12 +16,13 @@ export function CalendarView(props: {
   localNodeId: string | null;
   events: PostNode[];
   ready: boolean;
+  history?: RoomHistoryState;
   directory: ProfileDirectory;
   onCreate: (input: EventFormValues) => void;
   onEdit: (id: string, input: EventFormValues) => void;
   onDelete: (id: string) => void;
 }) {
-  const { roomName, localNodeId, events, ready, directory, onCreate, onEdit, onDelete } = props;
+  const { roomName, localNodeId, events, ready, history = "ready", directory, onCreate, onEdit, onDelete } = props;
   const t = useT();
   const [composing, setComposing] = useState(false);
   const [showPast, setShowPast] = useState(false);
@@ -62,7 +64,7 @@ export function CalendarView(props: {
 
         {upcoming.length === 0 && !composing && (
           <div class="board-empty">
-            <p>{t("calendar.noEvents")}</p>
+            <p>{t(historyMessageKey(history) ?? "calendar.noEvents")}</p>
           </div>
         )}
 

@@ -107,6 +107,8 @@ export const ko: Messages = {
     gifAttribution: "Powered by GIPHY",
     // ChatWindow
     noMessages: "아직 메시지가 없어요",
+    historyLoading: "이전 게시물을 불러오는 중…",
+    historyUnavailable: "이전 게시물을 가져올 수 없어요",
     globalRoomBadge: "공개",
     globalRoomWarning: "글로벌 방은 누구나 참가할 수 있는 공개 공간이에요. 보낸 내용은 모든 참가자에게 보여요.",
     typingIndicator: "{names}님이 입력 중이에요…",

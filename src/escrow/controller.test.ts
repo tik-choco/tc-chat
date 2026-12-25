@@ -38,6 +38,17 @@ describe('active room escrow controller', () => {
     expect(localStorage.getItem('tc-chat:escrow:v1:r')).toBeNull();
     s.provider(); await vi.waitFor(() => expect(s.c.view.status).toBe('ready')); expect(s.fetchLatest).toHaveBeenCalledTimes(1);
   });
+  it('reports restored posts only when the provider checkpoint held some', async () => {
+    const empty = setup(); await ready(empty); await empty.c.flush();
+    expect(empty.c.view.status).toBe('saved'); expect(empty.c.view.restoredPosts).toBe(false);
+    const did = await ensureDidIdentity();
+    const fields = { type: 'tc-chat:post', id: 'p', roomId: 'r', surface: 'chat', parentId: null, fromId: did.did, fromName: 'n', timestamp: 1, kind: 'text', cid: 'c' };
+    const checkpoint = emptyCheckpoint('r'); checkpoint.buckets.chat.push({ ...fields, signature: await signWireFields(fields) } as SignedWire);
+    checkpoint.omitted.push({ cid: 'c', reason: 'unavailable' });
+    const s = setup(); s.fetchLatest.mockResolvedValue({ head: { ...vector.head_signed, schema: SCHEMA }, plaintext: encodeCheckpoint(checkpoint) });
+    await ready(s); expect(s.receive).toHaveBeenCalledTimes(1); expect(s.c.view.restoredPosts).toBe(true);
+    await s.c.configure({ mode: 'off', mistlRoom: '' }); expect(s.c.view.restoredPosts).toBe(false);
+  });
   it('blocks writes until provider fetch completes and advances watermarks only after ACK', async () => {
     const s = setup(); let resolve!: (v: null) => void; s.fetchLatest.mockImplementation(() => new Promise(r => { resolve = r; }));
     await s.c.configure({ mode: 'custom', mistlRoom: 'daemon' }); s.provider();

@@ -110,6 +110,8 @@ export const es: Messages = {
     gifAttribution: "Con la tecnología de GIPHY",
     // ChatWindow
     noMessages: "Todavía no hay mensajes",
+    historyLoading: "Cargando publicaciones anteriores…",
+    historyUnavailable: "Publicaciones anteriores no disponibles",
     globalRoomBadge: "Pública",
     globalRoomWarning:
       "La sala global es un espacio abierto al que cualquiera puede unirse. Todo lo que envíes aquí es visible para todos los participantes.",

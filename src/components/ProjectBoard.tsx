@@ -5,6 +5,7 @@ import type { BoardNode } from "../lib/chatStore";
 import type { CreatePostInput } from "../hooks/usePostStream";
 import type { ProfileDirectory } from "../lib/profileDirectory";
 import { useT } from "../lib/i18n";
+import { historyMessageKey, type RoomHistoryState } from "../lib/roomHistory";
 import { buildForest } from "../lib/boardTree";
 import { useNoteArticleImport } from "../hooks/useNoteArticleImport";
 import { BoardNodeView } from "./BoardNodeView";
@@ -24,6 +25,7 @@ export function ProjectBoard(props: {
   localNodeId: string | null;
   nodes: BoardNode[];
   ready: boolean;
+  history?: RoomHistoryState;
   directory: ProfileDirectory;
   onCreate: (input: CreatePostInput) => void;
   onToggleReaction: (targetId: string, emoji: string) => void;
@@ -45,6 +47,7 @@ export function ProjectBoard(props: {
     localNodeId,
     nodes,
     ready,
+    history = "ready",
     directory,
     onCreate,
     onToggleReaction,
@@ -52,6 +55,7 @@ export function ProjectBoard(props: {
     onDelete,
   } = props;
   const t = useT();
+  const historyKey = historyMessageKey(history);
   const [filter, setFilter] = useState<Filter>("all");
   const [composing, setComposing] = useState(false);
   // The card grid's currently-open thread (every filter tab is a grid) — set
@@ -223,7 +227,7 @@ export function ProjectBoard(props: {
           <>
             {roots.length === 0 && (
               <div class="board-empty">
-                <p>{filter === "all" ? t("board.emptyAll") : t("board.emptyFiltered")}</p>
+                <p>{historyKey ? t(historyKey) : filter === "all" ? t("board.emptyAll") : t("board.emptyFiltered")}</p>
                 {ready && (
                   <button type="button" class="board-empty-cta" onClick={() => setComposing(true)}>
                     {t("board.firstPost")}

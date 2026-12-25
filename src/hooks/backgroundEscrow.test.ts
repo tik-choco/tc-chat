@@ -26,7 +26,7 @@ vi.mock('../lib/mistClient', async () => ({
 }));
 vi.mock('../escrow/mistTransport', () => ({ createMistEscrowTransport: () => ({}) }));
 vi.mock('../escrow/controller', () => ({ RoomEscrowController: class {
-  view = { mode: 'auto', mistlRoom: '', room: '', status: 'searching', savedAt: 0, reason: '', omitted: [], droppedWires: {} };
+  view = { mode: 'auto', mistlRoom: '', room: '', status: 'searching', savedAt: 0, reason: '', omitted: [], droppedWires: {}, restoredPosts: false };
   room: string;
   constructor(ctx: { roomId: string; evidence(): Promise<RoomCheckpoint> }) { this.room = ctx.roomId; mock.contexts.set(ctx.roomId, ctx); mock.created(ctx.roomId); }
   async configure() {} markDirty() { mock.dirty(this.room); }

@@ -28,6 +28,17 @@ v1 の `roomId` は途中から付けたもの。それより前の投稿と、m
 | `tc-chat:history-request`、`voice-state` | `roomId`（届いた部屋と照合） |
 | `tc-chat:presence`、`typing`、`media-tracks`、`camera-stopped`、`screen-share-stopped` | なし |
 
+## 過去の投稿の取り寄せ
+
+部屋の投稿は、参加者の端末と部屋の分散保管庫にある。どちらにも届かなければ、過去の投稿は表示できない。
+
+- 入室時に `tc-chat:history-request` を全員へ 1 回送る。どこからも返事がないうちに後から接続した相手には、1 回ずつ送る。
+- 要求より前の日時の投稿が届くか、投稿の入った保管庫から復元できたら「取得済み」とする。
+- 接続中の相手が 10 秒たっても何も返さなければ、その相手には過去の投稿がないとみなす。応答に終わりの印はない。
+- 相手がいなければ「取得できません」と出す。投稿のない保管庫は、過去の投稿がないことの根拠にしない。
+
+判定は `src/hooks/useHistorySync.ts` と `src/lib/roomHistory.ts`。表示にだけ使う。
+
 ## 投稿の v2（Signed Envelope v2 の record）
 
 署名・正規 JSON・検証の順序は protocol リポジトリの `signed-envelope-v2.md` に従い、

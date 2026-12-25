@@ -110,6 +110,8 @@ export const fr: Messages = {
     gifAttribution: "Propulsé par GIPHY",
     // ChatWindow
     noMessages: "Aucun message pour le moment",
+    historyLoading: "Chargement des anciennes publications…",
+    historyUnavailable: "Anciennes publications indisponibles",
     globalRoomBadge: "Public",
     globalRoomWarning:
       "Le salon global est un espace ouvert que tout le monde peut rejoindre. Tout ce que tu y envoies est visible par tous les participants.",

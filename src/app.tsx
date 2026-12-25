@@ -58,6 +58,7 @@ import { useMediaGallery } from "./hooks/useMediaGallery";
 import { usePersonalEvents } from "./hooks/usePersonalEvents";
 import { usePersonalNotes } from "./hooks/usePersonalNotes";
 import { useHistorySync } from "./hooks/useHistorySync";
+import { roomHistoryState } from "./lib/roomHistory";
 import { useMessageAlerts } from "./hooks/useMessageAlerts";
 import { useProfile } from "./hooks/useProfile";
 import { useProfileDirectory } from "./hooks/useProfileDirectory";
@@ -327,7 +328,7 @@ export function App() {
   const screenShare = useScreenShare(inCallableRoom ? activeRoomId : null);
   const videoCall = useVideoCall(inCallableRoom ? activeRoomId : null);
   // Late joiners request prior chat + board history once they're in the room.
-  useHistorySync(status === "joined" ? activeRoomId : null);
+  const peerHistory = useHistorySync(status === "joined" ? activeRoomId : null);
   // Unread badges + desktop notifications for chat arriving in rooms we're
   // not looking at (incl. every accepted friend's DM, joined in background).
   const { unread, notifPermission, requestNotifications } = useMessageAlerts(
@@ -738,6 +739,7 @@ export function App() {
         <RoomContent
           onOpenEscrow={eligibleRoom(activeRoomId) ? () => setRoomEscrowOpen(true) : undefined}
           escrowStatus={roomEscrow.view.status}
+          history={roomHistoryState(activeRoomId, status, peerHistory, roomEscrow.view)}
           tab={roomTab}
           onChangeTab={setRoomTab}
           onOpenSidebar={() => setSidebarOpen(true)}

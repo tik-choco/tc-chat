@@ -107,6 +107,8 @@ export const zh: Messages = {
     gifAttribution: "由 GIPHY 提供支持",
     // ChatWindow
     noMessages: "暂无消息",
+    historyLoading: "正在加载以前的内容…",
+    historyUnavailable: "无法获取以前的内容",
     globalRoomBadge: "公开",
     globalRoomWarning: "全局房间是任何人都可以加入的公开空间。你发送的内容会被所有参与者看到。",
     typingIndicator: "{names} 正在输入…",
