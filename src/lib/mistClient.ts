@@ -91,9 +91,11 @@ export function setLocalTrackEncoding(trackId: string, encoding: TrackEncoding):
 }
 
 /**
- * Wraps mistlib's storage_add/storage_get as a SharedStorageBackend for
- * ensureSharedDidIdentity(). Must only be used after getNode() has resolved
- * (mistlib's wasm runtime needs to be initialized first).
+ * Wraps mistlib's storage_add/storage_get as a SharedStorageBackend for the
+ * shared profile. Peers can read whatever is stored here, so the identity
+ * record must go through createIdentityStorageBackend() instead.
+ * Must only be used after getNode() has resolved (mistlib's wasm runtime needs
+ * to be initialized first).
  */
 export function createMistStorageBackend(): SharedStorageBackend {
   return {

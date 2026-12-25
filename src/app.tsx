@@ -89,7 +89,8 @@ import {
   purgeStaleGlobalRoomStorage,
   type ChatDisplay,
 } from "./lib/chatStore";
-import { getNode, createMistStorageBackend } from "./lib/mistClient";
+import { getNode } from "./lib/mistClient";
+import { createIdentityStorageBackend } from "./lib/identityStorage";
 import { identityFor } from "./lib/profileDirectory";
 import { ensureDidIdentity, ensureSharedDidIdentity } from "./crypto/didIdentity";
 import {
@@ -373,7 +374,7 @@ export function App() {
     // must not block the app, so it never throws past this point.
     ensureDidIdentity().then((identity) => setNodeId(identity.did));
     getNode()
-      .then(() => ensureSharedDidIdentity({ backend: createMistStorageBackend() }))
+      .then(() => ensureSharedDidIdentity({ backend: createIdentityStorageBackend() }))
       .then((identity) => setNodeId(identity.did))
       .catch(() => {
         // Shared store reconciliation failed; keep using the local identity.
