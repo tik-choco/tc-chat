@@ -17,7 +17,8 @@
 // record holds the private key, so it lives in mistlib's local key-value store
 // (see lib/identityStorage.ts), never in a CID-addressed block. tc-chat
 // prefers the shared identity when present; otherwise it promotes its local
-// identity to the shared store.
+// identity to the shared store. A record that cannot be read is not a missing
+// record: a new DID is minted only when no copy of an earlier one exists.
 import { base64ToBytes, bytesToBase64, concatBytes, toArrayBuffer } from './cryptoEncoding'
 
 export type PublicDidIdentity = {
@@ -36,6 +37,7 @@ type JsonStorage = Pick<Storage, 'getItem' | 'setItem'>
 
 export type SharedStorageBackend = {
   store(bytes: Uint8Array): Promise<string>
+  /** Undefined only when there is no such record; for the identity, a failed read must throw. */
   retrieve(cid: string): Promise<Uint8Array | undefined>
 }
 
@@ -45,6 +47,11 @@ export const sharedIdentityCidKey = 'tc-shared-did-identity-cid-v1'
 /** mistlib key-value entry with the shared record; the same names as mistseed's. */
 export const sharedIdentityKvKey = 'tc-shared-did-identity-v1'
 export const sharedIdentityKvPointer = `kv:${sharedIdentityKvKey}`
+/** Mirrors of the other apps on this origin, in the order in which mistseed adopts them. */
+const siblingIdentityKeys = ['tc-linkai', 'tc-storage', 'tc-vrm-viewer', 'tc-news', 'tc-vrsns2', 'tc-town', 'tc-lingo']
+  .map((app) => `${app}-did-identity-v1`)
+/** For records without a creation time. The current time would make an old key look like a new one. */
+const unknownCreatedAt = new Date(0).toISOString()
 const jsonEncoder = new TextEncoder()
 const jsonDecoder = new TextDecoder()
 const ed25519Algorithm = { name: 'Ed25519' }
@@ -77,7 +84,7 @@ export function parseDidIdentity(json: string | null | undefined): DidIdentity |
         keyType: parsed.keyType,
         publicKeyMultibase: parsed.publicKeyMultibase,
         privateKeyPkcs8: parsed.privateKeyPkcs8,
-        createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
+        createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : unknownCreatedAt,
       }
     }
   } catch {
@@ -86,60 +93,88 @@ export function parseDidIdentity(json: string | null | undefined): DidIdentity |
   return undefined
 }
 
+let resolveShared: (() => Promise<DidIdentity>) | undefined
+
+/** From then on, ensureDidIdentity() asks `resolve` instead of minting a DID that the other apps do not know. */
+export function setSharedIdentityResolver(resolve: (() => Promise<DidIdentity>) | undefined): void {
+  resolveShared = resolve
+}
+
 export async function ensureDidIdentity(storage: JsonStorage = localStorage): Promise<DidIdentity> {
   const stored = loadStoredDidIdentity(storage)
   if (stored) return stored
+  if (resolveShared) return resolveShared()
   const identity = await createDidIdentity()
   storage.setItem(identityKey, JSON.stringify(identity))
   return identity
 }
 
 /**
- * Resolves the shared cross-app DID identity: the shared mistlib storage
- * record first (via its pointer), then this app's local mirror
- * (promoted to the shared store), then a freshly minted identity. Persists
- * the result back to the local mirror so `ensureDidIdentity()` callers
- * elsewhere in the app converge on it. Never throws: backend failures fall
- * back to the local-only behavior of `ensureDidIdentity()`.
+ * Resolves the shared cross-app DID identity: the shared record first, then
+ * this app's local mirror, then another app's mirror, then a freshly minted
+ * identity. Mirrors the result locally and publishes it when nothing was shared.
+ *
+ * When the shared record cannot be read, the local mirror is used and nothing
+ * is written. Without a mirror it throws; try again later.
  */
-export async function ensureSharedDidIdentity(
-  options: { backend?: SharedStorageBackend; storage?: JsonStorage } = {},
-): Promise<DidIdentity> {
-  const storage = options.storage ?? localStorage
-  const backend = options.backend
-
-  if (backend) {
+export async function ensureSharedDidIdentity(options: {
+  backend: SharedStorageBackend
+  storage?: JsonStorage
+}): Promise<DidIdentity> {
+  const { backend, storage = localStorage } = options
+  return exclusively(async () => {
+    const local = loadStoredDidIdentity(storage)
+    let shared: DidIdentity | undefined
     try {
-      const fromShared = await readIdentityViaBackend(backend, storage)
-      if (fromShared) {
-        storage.setItem(identityKey, JSON.stringify(fromShared))
-        return fromShared
-      }
-
-      const local = loadStoredDidIdentity(storage)
-      const identity = local ?? (await createDidIdentity())
-      await writeIdentityViaBackend(backend, storage, identity)
-      storage.setItem(identityKey, JSON.stringify(identity))
-      return identity
-    } catch {
-      // Shared store unreachable or corrupt; fall through to local-only behavior.
+      shared = await readSharedIdentity(backend, storage)
+    } catch (error) {
+      if (local) return local
+      throw error
     }
+    const identity = shared ?? local ?? siblingIdentity(storage) ?? (await createDidIdentity())
+    storage.setItem(identityKey, JSON.stringify(identity))
+    if (!shared) {
+      try {
+        storage.setItem(sharedIdentityCidKey, await backend.store(jsonEncoder.encode(JSON.stringify(identity))))
+      } catch {
+        // The mirror remains; publishing is retried on the next start.
+      }
+    }
+    return identity
+  })
+}
+
+/** One tab or app at a time, under the lock names that the sibling apps use, always in this order. */
+function exclusively<T>(work: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks
+  if (!locks) return work()
+  return locks.request(sharedIdentityKvKey, () => locks.request(sharedIdentityCidKey, work)) as Promise<T>
+}
+
+function siblingIdentity(storage: JsonStorage): DidIdentity | undefined {
+  for (const key of siblingIdentityKeys) {
+    const identity = parseDidIdentity(storage.getItem(key))
+    if (identity) return identity
   }
-
-  return ensureDidIdentity(storage)
+  return undefined
 }
 
-async function readIdentityViaBackend(backend: SharedStorageBackend, storage: JsonStorage): Promise<DidIdentity | undefined> {
-  const cid = storage.getItem(sharedIdentityCidKey)?.trim()
-  if (!cid) return undefined
-  const bytes = await backend.retrieve(cid)
-  if (!bytes) return undefined
-  return parseDidIdentity(jsonDecoder.decode(bytes))
-}
-
-async function writeIdentityViaBackend(backend: SharedStorageBackend, storage: JsonStorage, identity: DidIdentity): Promise<void> {
-  const cid = await backend.store(jsonEncoder.encode(JSON.stringify(identity)))
-  storage.setItem(sharedIdentityCidKey, cid)
+async function readSharedIdentity(backend: SharedStorageBackend, storage: JsonStorage): Promise<DidIdentity | undefined> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pointer = storage.getItem(sharedIdentityCidKey)
+    // mistseed empties the pointer while it replaces the DID: the mirrors are then newer than the record.
+    if (pointer === '' && (loadStoredDidIdentity(storage) ?? siblingIdentity(storage))) return undefined
+    const bytes = await backend.retrieve(pointer?.trim() || sharedIdentityKvPointer)
+    if (bytes) {
+      const identity = parseDidIdentity(jsonDecoder.decode(bytes))
+      if (!identity) throw new Error('The shared identity record is damaged')
+      if (!pointer?.trim()) storage.setItem(sharedIdentityCidKey, sharedIdentityKvPointer)
+      return identity
+    }
+    if (storage.getItem(sharedIdentityCidKey) === pointer) return undefined
+    // Another app moved the record meanwhile.
+  }
+  throw new Error('The shared identity record keeps changing')
 }
 
 export async function createDidIdentity(): Promise<DidIdentity> {
