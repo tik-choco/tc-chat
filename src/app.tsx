@@ -89,10 +89,9 @@ import {
   purgeStaleGlobalRoomStorage,
   type ChatDisplay,
 } from "./lib/chatStore";
-import { getNode } from "./lib/mistClient";
-import { createIdentityStorageBackend } from "./lib/identityStorage";
+import { resolveSharedIdentity } from "./lib/identityStorage";
 import { identityFor } from "./lib/profileDirectory";
-import { ensureDidIdentity, ensureSharedDidIdentity } from "./crypto/didIdentity";
+import { loadStoredDidIdentity, setSharedIdentityResolver } from "./crypto/didIdentity";
 import {
   DEFAULT_TEXT_CHANNEL_ID,
   DEFAULT_VOICE_CHANNEL_ID,
@@ -116,6 +115,8 @@ import {
   requestOnboarding,
 } from "./lib/onboarding";
 import { useT } from "./lib/i18n";
+
+setSharedIdentityResolver(resolveSharedIdentity);
 
 export function App() {
   const [username, setUsername] = useState(() => loadUsername());
@@ -365,20 +366,30 @@ export function App() {
     // "is this mine" comparisons need the local DID, not mistlib's own
     // transport-level node id.
     //
-    // The local mirror is resolved first so signing (ensureDidIdentity(),
-    // used by wireSign/usePostStream) has an identity
-    // available immediately. Once mistlib is initialized, reconcile against
-    // the shared cross-app DID (see didIdentity.ts): this rewrites the local
-    // mirror in place, so subsequent ensureDidIdentity() calls elsewhere
-    // pick up the reconciled identity automatically. A failed reconciliation
-    // must not block the app, so it never throws past this point.
-    ensureDidIdentity().then((identity) => setNodeId(identity.did));
-    getNode()
-      .then(() => ensureSharedDidIdentity({ backend: createIdentityStorageBackend() }))
-      .then((identity) => setNodeId(identity.did))
-      .catch(() => {
-        // Shared store reconciliation failed; keep using the local identity.
-      });
+    // The local mirror is used right away. Once mistlib is initialized, it is
+    // reconciled with the shared cross-app DID (see didIdentity.ts), which
+    // rewrites the mirror in place, so later ensureDidIdentity() calls pick it
+    // up. Without a mirror there is no DID until the shared one was looked up:
+    // minting one early would split this app from the others.
+    const stored = loadStoredDidIdentity();
+    if (stored) setNodeId(stored.did);
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const resolve = () => {
+      resolveSharedIdentity().then(
+        (identity) => { if (!cancelled) setNodeId(identity.did); },
+        (error) => {
+          if (cancelled || loadStoredDidIdentity()) return; // keep using the local identity
+          console.warn("tc-chat: the shared identity cannot be read yet", error);
+          retry = setTimeout(resolve, 5_000);
+        },
+      );
+    };
+    resolve();
+    return () => {
+      cancelled = true;
+      clearTimeout(retry);
+    };
   }, [username]);
 
   // Reflect the on-screen location into the URL hash (see hashForLocation)

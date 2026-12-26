@@ -95,6 +95,7 @@ describe("identity storage backend", () => {
     localStorage.setItem(sharedIdentityCidKey, root);
     localStorage.removeItem(mirrorKey);
     expect(await resolve()).toEqual(identity);
+    expect(localStorage.getItem(sharedIdentityCidKey)).toBe(sharedIdentityKvPointer);
   });
 
   it("keeps the moved key when an older app minted another DID and shared it as blocks", async () => {
@@ -105,6 +106,39 @@ describe("identity storage backend", () => {
     expect(JSON.parse(decoder.decode(kv.get(sharedIdentityKvKey)))).toEqual(shared);
     expect(localStorage.getItem(sharedIdentityCidKey)).toBe(sharedIdentityKvPointer);
     expect(files.size).toBe(0);
+  });
+
+  it.each(["interrupted", "failing"])("repeats an %s deletion of the blocks on the next start", async reason => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const old = await createDidIdentity();
+    const files = memoryBlocks(encoder.encode(JSON.stringify(old)));
+    localStorage.setItem(sharedIdentityCidKey, root);
+    if (reason === "interrupted") kv.set(sharedIdentityKvKey, encoder.encode(JSON.stringify(old)));
+    else {
+      const dir = await navigator.storage.getDirectory();
+      vi.spyOn(dir, "removeEntry").mockRejectedValueOnce(new DOMException("in use", "NoModificationAllowedError"));
+      expect(await resolve()).toEqual(old);
+      expect(localStorage.getItem(sharedIdentityCidKey)).toBe(root);
+      expect(files.size).toBe(2);
+    }
+    expect(await resolve()).toEqual(old);
+    expect(localStorage.getItem(sharedIdentityCidKey)).toBe(sharedIdentityKvPointer);
+    expect(files.size).toBe(0);
+  });
+
+  it.each(["blocks", "store", "damaged entry"])("changes nothing when the %s cannot be read and there is no mirror", async reason => {
+    const files = memoryBlocks(encoder.encode(JSON.stringify(await createDidIdentity())));
+    localStorage.setItem(sharedIdentityCidKey, root);
+    if (reason === "blocks") {
+      const dir = await navigator.storage.getDirectory();
+      vi.spyOn(dir, "getFileHandle").mockRejectedValue(new DOMException("busy", "NoModificationAllowedError"));
+    } else if (reason === "store") mist.storage_kv_get.mockRejectedValue(new Error("busy"));
+    else kv.set(sharedIdentityKvKey, encoder.encode("{"));
+    await expect(resolve()).rejects.toThrow();
+    expect(localStorage.getItem(mirrorKey)).toBeNull();
+    expect(localStorage.getItem(sharedIdentityCidKey)).toBe(root);
+    expect(files.size).toBe(2);
+    expect(mist.storage_kv_set).not.toHaveBeenCalled();
   });
 
   it("does not overwrite the shared key when it cannot be read", async () => {

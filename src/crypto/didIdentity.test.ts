@@ -7,11 +7,16 @@ import {
   ensureSharedDidIdentity,
   isEd25519DidKey,
   loadStoredDidIdentity,
+  parseDidIdentity,
+  setSharedIdentityResolver,
+  sharedIdentityKvPointer,
   signStringWithDidIdentity,
   verifyStringWithDid,
   type DidIdentity,
   type SharedStorageBackend,
 } from "./didIdentity";
+
+const pointerKey = "tc-shared-did-identity-cid-v1";
 
 function fakeBackend(): SharedStorageBackend & { records: Map<string, Uint8Array> } {
   const records = new Map<string, Uint8Array>();
@@ -129,19 +134,85 @@ describe("didIdentity (ported from tc-storage)", () => {
       expect(parsed.did).toBe(resolved.did);
     });
 
-    it("falls back to the local-only identity when the shared backend throws", async () => {
-      const failingBackend: SharedStorageBackend = {
-        store: async () => {
-          throw new Error("shared store unavailable");
-        },
-        retrieve: async () => {
-          throw new Error("shared store unavailable");
-        },
-      };
+    const failingBackend: SharedStorageBackend = {
+      store: async () => { throw new Error("shared store unavailable"); },
+      retrieve: async () => { throw new Error("shared store unavailable"); },
+    };
 
-      const resolved = await ensureSharedDidIdentity({ backend: failingBackend });
-
-      expect(loadStoredDidIdentity()?.did).toBe(resolved.did);
+    it("keeps the local identity when the shared backend throws", async () => {
+      const local = await ensureDidIdentity();
+      localStorage.setItem(pointerKey, "cid-0");
+      expect(await ensureSharedDidIdentity({ backend: failingBackend })).toEqual(local);
+      expect(localStorage.getItem(pointerKey)).toBe("cid-0");
     });
+
+    it("mints nothing when the shared record cannot be read and there is no mirror", async () => {
+      localStorage.setItem(pointerKey, "cid-0");
+      await expect(ensureSharedDidIdentity({ backend: failingBackend })).rejects.toThrow();
+      const damaged: SharedStorageBackend = { ...failingBackend, retrieve: async () => new Uint8Array([1]) };
+      await expect(ensureSharedDidIdentity({ backend: damaged })).rejects.toThrow();
+      expect(loadStoredDidIdentity()).toBeUndefined();
+      expect(localStorage.getItem(pointerKey)).toBe("cid-0");
+    });
+
+    it("adopts another app's mirror before minting a DID", async () => {
+      const sibling = await createDidIdentity();
+      localStorage.setItem("tc-storage-did-identity-v1", JSON.stringify(sibling));
+      expect(await ensureSharedDidIdentity({ backend: fakeBackend() })).toEqual(sibling);
+      expect(loadStoredDidIdentity()).toEqual(sibling);
+    });
+
+    it("finds a stored record although the pointer is missing", async () => {
+      const shared = await createDidIdentity();
+      await ensureDidIdentity();
+      const backend = fakeBackend();
+      backend.records.set(sharedIdentityKvPointer, new TextEncoder().encode(JSON.stringify(shared)));
+      expect(await ensureSharedDidIdentity({ backend })).toEqual(shared);
+      expect(localStorage.getItem(pointerKey)).toBe(sharedIdentityKvPointer);
+    });
+
+    it("follows the mirror when a replacement of the DID stopped before it was published", async () => {
+      const backend = fakeBackend();
+      backend.records.set(sharedIdentityKvPointer, new TextEncoder().encode(JSON.stringify(await createDidIdentity())));
+      const replaced = await ensureDidIdentity();
+      localStorage.setItem(pointerKey, "");
+      expect(await ensureSharedDidIdentity({ backend })).toEqual(replaced);
+      expect(parseDidIdentity(new TextDecoder().decode(await backend.retrieve(localStorage.getItem(pointerKey)!)))).toEqual(replaced);
+    });
+
+    it("gives parallel starts one DID", async () => {
+      const backend = fakeBackend();
+      const [a, b] = await Promise.all([ensureSharedDidIdentity({ backend }), ensureSharedDidIdentity({ backend })]);
+      expect(a).toEqual(b);
+      expect(backend.records.size).toBe(1);
+    });
+  });
+
+  it("asks the resolver instead of minting a DID while there is no mirror", async () => {
+    const shared = await createDidIdentity();
+    setSharedIdentityResolver(async () => shared);
+    try {
+      expect(await ensureDidIdentity()).toEqual(shared);
+      setSharedIdentityResolver(async () => { throw new Error("busy"); });
+      await expect(ensureDidIdentity()).rejects.toThrow("busy");
+      expect(loadStoredDidIdentity()).toBeUndefined();
+    } finally {
+      setSharedIdentityResolver(undefined);
+    }
+  });
+
+  it.each(["the mirror", "the shared record"])("does not date %s without a creation time to today when saving it again", async source => {
+    const { createdAt, ...undated } = await createDidIdentity();
+    const backend = fakeBackend();
+    if (source === "the mirror") localStorage.setItem("tc-chat-did-identity-v1", JSON.stringify(undated));
+    else localStorage.setItem(pointerKey, await backend.store(new TextEncoder().encode(JSON.stringify(undated))));
+    await ensureSharedDidIdentity({ backend });
+    const expected = { ...undated, createdAt: "1970-01-01T00:00:00.000Z" };
+    expect(JSON.parse(localStorage.getItem("tc-chat-did-identity-v1")!)).toEqual(expected);
+    const shared = new TextDecoder().decode(await backend.retrieve(localStorage.getItem(pointerKey)!));
+    expect(parseDidIdentity(shared)).toEqual(expected);
+    expect(await ensureSharedDidIdentity({ backend })).toEqual(expected);
+    // A recorded time stays as it is.
+    expect(parseDidIdentity(JSON.stringify({ ...undated, createdAt }))).toEqual({ ...undated, createdAt });
   });
 });
