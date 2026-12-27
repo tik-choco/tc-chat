@@ -9,6 +9,8 @@
 
 途中で失敗すると `deploy` は実行されず、前に公開した版が残る。
 
+共有 DID の保存方式を変えるときは、main に反映する前に [shared-did-release.md](shared-did-release.md) の条件を確かめる。
+
 ## mistlib を更新する
 
 package.json と package-lock.json の版を変更し、通常の変更と同じように検査して反映する。
