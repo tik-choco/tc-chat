@@ -2,7 +2,7 @@ import "../test/webLocks";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDidIdentity, ensureSharedDidIdentity, sharedIdentityCidKey, sharedIdentityKvPointer } from "../crypto/didIdentity";
 import { createIdentityStorageBackend } from "./identityStorage";
-import { retiredIdentityKvPrefix } from "./retiredIdentities";
+import { retiredIdentityKvPrefix, retireIdentity } from "./retiredIdentities";
 
 const mist = vi.hoisted(() => ({ storage_kv_get: vi.fn(), storage_kv_set: vi.fn() }));
 vi.mock("./mistClient", () => mist);
@@ -43,6 +43,12 @@ function manifest(name: string, size: number, chunk: string): Uint8Array {
     0xa3, ...text("name"), ...text(name), ...text("size"), 0x19, size >> 8, size & 255,
     ...text("chunks"), 0x81, 0x78, chunk.length, ...encoder.encode(chunk),
   ]);
+}
+
+async function cidOf(codec: number, content: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", content as BufferSource));
+  const bits = [1, codec, 0x12, 0x20, ...digest].map((byte) => byte.toString(2).padStart(8, "0")).join("").padEnd(290, "0");
+  return "b" + bits.match(/.{5}/g)!.map((five) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(five, 2)]).join("");
 }
 
 function putRecord(json: string, name = "tc-shared", fill = "a", lastModified = old) {
@@ -121,18 +127,70 @@ describe("keys of retired DIDs", () => {
     expect([...blocks]).toEqual(before);
   });
 
-  it.each(["bafyrei", "bafkrei"])("resumes after the deletion stopped at %s", async (stuck) => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("keeps a chunk without a manifest, even when its key was already copied", async () => {
     const json = await newRecord();
-    const { chunk } = putRecord(json);
-    removable = (name) => !name.startsWith(stuck);
+    const { chunk, root } = putRecord(json);
+    blocks.delete(root);
     await sweep();
-    expect(blocks.has(chunk)).toBe(true);
-    expect(retired()).toEqual([json]);
-    removable = () => true;
+    expect([...blocks.keys()]).toEqual([chunk]);
+    expect(retired()).toEqual([]);
+    await retireIdentity(json);
     await sweep();
-    expect(blocks.size).toBe(0);
-    expect(retired()).toEqual([json]);
+    expect([...blocks.keys()]).toEqual([chunk]);
+  });
+
+  describe("after an interruption", () => {
+    let json: string;
+    let chunk: string;
+    let root: string;
+    beforeEach(async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      json = await newRecord();
+      // Real CIDs: the leftovers are found by them.
+      chunk = await cidOf(0x55, encoder.encode(json));
+      const content = manifest("tc-shared", json.length, chunk);
+      root = await cidOf(0x71, content);
+      put(blocks, chunk, json);
+      put(blocks, root, content);
+    });
+
+    it.each(["bafkrei", "bafyrei"])("resumes when the deletion stopped at %s", async (stuck) => {
+      removable = (name) => !name.startsWith(stuck);
+      await sweep();
+      expect(blocks.has(root)).toBe(true);
+      expect(blocks.has(chunk)).toBe(stuck === "bafkrei");
+      expect(retired()).toEqual([json]);
+      removable = () => true;
+      await sweep();
+      expect(blocks.size).toBe(0);
+      expect(retired()).toEqual([json]);
+    });
+
+    it.each<[string, () => unknown]>([
+      ["no copy of the record", () => meta.clear()],
+      ["a damaged copy", () => { for (const [name] of meta) put(meta, name, "{}"); }],
+      ["a pin", () => put(meta, metaName("pins"), JSON.stringify({ v: 1, roots: { [root]: [root, chunk] } }))],
+      ["a reference in localStorage", () => localStorage.setItem("files", root)],
+      ["a recent write", () => { blocks.get(root)!.lastModified = Date.now(); }],
+    ])("keeps the manifest when there is %s", async (_, prepare) => {
+      removable = (name) => name !== root;
+      await sweep();
+      removable = () => true;
+      prepare();
+      await sweep();
+      expect([...blocks.keys()]).toEqual([root]);
+    });
+
+    it("keeps a manifest of another name", async () => {
+      removable = (name) => name !== root;
+      await sweep();
+      removable = () => true;
+      const content = manifest("backup.json", json.length, chunk);
+      const other = await cidOf(0x71, content);
+      put(blocks, other, content);
+      await sweep();
+      expect([...blocks.keys()]).toEqual([other]);
+    });
   });
 });
 

@@ -22,6 +22,7 @@ const MAX_RECORD_BYTES = 1024;
 /** mistlib writes the chunk, the manifest and the pin, and the app the pointer after that. */
 const SETTLED_MS = 10_000;
 const PARALLEL = 16;
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 const META_DIR = "mistlib-meta";
 /** mistlib's file for the key-value entry "pins". */
 const PINS_FILE = "m_70696e73";
@@ -30,11 +31,13 @@ const encoder = new TextEncoder();
 const latin1 = new TextDecoder("latin1");
 const utf8 = new TextDecoder();
 
+const toHex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+const sha256 = async (bytes: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
+
 /** Copies the record to the key-value store. Throws unless the copy can be read back. */
 export async function retireIdentity(json: string): Promise<void> {
   const bytes = encoder.encode(json);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const key = retiredIdentityKvPrefix + [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const key = retiredIdentityKvPrefix + toHex(await sha256(bytes));
   const kept = async () => {
     const copy = await storage_kv_get(key);
     return !!copy && utf8.decode(copy) === json;
@@ -78,18 +81,33 @@ async function findRecords(dir: FileSystemDirectoryHandle): Promise<Map<string, 
   return records;
 }
 
-/** The manifest that mistlib writes for a file of one chunk (CBOR), as `latin1` decodes it. */
-function manifestOf(name: string, size: number, chunk: string): string {
+/** The CID that mistlib gives to a block: CIDv1, SHA-256, base32. */
+async function cidOf(codec: "raw" | "dag-cbor", bytes: Uint8Array): Promise<string> {
+  let cid = "b";
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of [1, codec === "raw" ? 0x55 : 0x71, 0x12, 0x20, ...(await sha256(bytes))]) {
+    buffer = ((buffer & 31) << 8) | byte;
+    for (bits += 8; bits >= 5;) cid += BASE32[(buffer >> (bits -= 5)) & 31];
+  }
+  return cid + BASE32[(buffer << (5 - bits)) & 31]; // 36 bytes leave 3 bits
+}
+
+/** The manifest that mistlib writes for a file of one chunk (CBOR). */
+function manifestOf(name: string, size: number, chunk: string): Uint8Array<ArrayBuffer> {
   const text = (value: string) =>
     (value.length < 24 ? String.fromCharCode(0x60 + value.length) : `\x78${String.fromCharCode(value.length)}`) + value;
   const length = size < 256 ? `\x18${String.fromCharCode(size)}` : `\x19${String.fromCharCode(size >> 8, size & 255)}`;
   const cbor = `\xa3${text("name")}${text(name)}${text("size")}${length}${text("chunks")}\x81${text(chunk)}`;
-  return latin1.decode(Uint8Array.from(cbor, (char) => char.charCodeAt(0)));
+  return Uint8Array.from(cbor, (char) => char.charCodeAt(0));
 }
 
-/** The manifests of the record; undefined when anything else uses the chunk, or a manifest is still being published. */
+/**
+ * The manifests of the record; undefined when anything else uses the chunk, or a manifest is still being
+ * published. Empty when none is left: nothing then tells whether an app or the user stored the chunk.
+ */
 async function recordManifests(dir: FileSystemDirectoryHandle, chunk: string, json: string): Promise<string[] | undefined> {
-  const expected = new Set(RECORD_NAMES.map((name) => manifestOf(name, encoder.encode(json).length, chunk)));
+  const expected = new Set(RECORD_NAMES.map((name) => latin1.decode(manifestOf(name, encoder.encode(json).length, chunk))));
   const manifests: string[] = [];
   let foreign = false;
   await forEachParallel(await fileNames(dir, MANIFEST_CID), async (cid) => {
@@ -101,6 +119,37 @@ async function recordManifests(dir: FileSystemDirectoryHandle, chunk: string, js
     else foreign = true;
   });
   return foreign ? undefined : manifests.sort();
+}
+
+/** Records that were already copied to the key-value store. */
+async function retiredRecords(): Promise<string[]> {
+  const dir = await openDir(META_DIR);
+  if (!dir) return [];
+  const records: string[] = [];
+  const prefix = `m_${toHex(encoder.encode(retiredIdentityKvPrefix))}`;
+  await forEachParallel(await fileNames(dir, new RegExp(`^${prefix}`)), async (name) => {
+    const bytes = await readBlock(dir, name);
+    if (bytes && name === prefix + toHex(encoder.encode(toHex(await sha256(bytes))))) records.push(utf8.decode(bytes));
+  });
+  return records;
+}
+
+/**
+ * The manifests that an interrupted deletion of a copied record left behind.
+ * Their CIDs follow from the copy, so nothing has to be guessed.
+ */
+async function leftoverManifests(dir: FileSystemDirectoryHandle, json: string): Promise<string[]> {
+  const record = encoder.encode(json);
+  const chunk = await cidOf("raw", record);
+  if (await openFile(dir, chunk)) return []; // not deleted, or stored again
+  const manifests: string[] = [];
+  for (const name of RECORD_NAMES) {
+    const expected = manifestOf(name, record.length, chunk);
+    const cid = await cidOf("dag-cbor", expected);
+    const file = await openFile(dir, cid);
+    if (file && isSettled(file) && latin1.decode(await file.arrayBuffer()) === latin1.decode(expected)) manifests.push(cid);
+  }
+  return manifests;
 }
 
 const mentions = (text: string, cids: string[]) => cids.some((cid) => text.includes(cid));
@@ -184,29 +233,38 @@ async function databaseMentions(name: string, cids: string[]): Promise<boolean> 
   }
 }
 
+/** Deletes, in this order, the blocks that `find` gives, unless anything refers to them. The record is copied first. */
+async function move(dir: FileSystemDirectoryHandle, json: string, find: () => Promise<string[]>): Promise<void> {
+  const unused = async () => {
+    const cids = await find();
+    return cids.length && !(await isReferenced(cids)) ? cids : [];
+  };
+  try {
+    const cids = await unused();
+    if (!cids.length || (await isMentionedInContent(dir, cids))) return;
+    await exclusively(async () => {
+      // Another tab may have stored, pinned or shared it since.
+      if ((await unused()).join() !== cids.join()) return;
+      await retireIdentity(json);
+      for (const cid of cids) await found(dir.removeEntry(cid));
+    });
+  } catch (error) {
+    // Whatever cannot be checked is kept, and tried again on the next start.
+    console.warn("tc-chat: failed to move the key of a retired DID", error);
+  }
+}
+
 async function sweep(): Promise<void> {
   const dir = await openDir(BLOCK_DIR);
   if (!dir) return;
   for (const [chunk, json] of await findRecords(dir)) {
-    try {
-      const unused = async () => {
-        const manifests = await recordManifests(dir, chunk, json);
-        return manifests && !(await isReferenced([chunk, ...manifests])) ? manifests : undefined;
-      };
-      const manifests = await unused();
-      if (!manifests || (await isMentionedInContent(dir, [chunk, ...manifests]))) continue;
-      await exclusively(async () => {
-        // Another tab may have stored, pinned or shared it since.
-        if ((await unused())?.join() !== manifests.join()) return;
-        await retireIdentity(json);
-        // The chunk last: it is what the next start finds when this is interrupted.
-        for (const cid of [...manifests, chunk]) await found(dir.removeEntry(cid));
-      });
-    } catch (error) {
-      // Whatever cannot be checked is kept, and tried again on the next start.
-      console.warn("tc-chat: failed to move the key of a retired DID", error);
-    }
+    await move(dir, json, async () => {
+      const manifests = await recordManifests(dir, chunk, json);
+      // The chunk first: without it the manifests give nothing away, and they can be found again.
+      return manifests?.length ? [chunk, ...manifests] : [];
+    });
   }
+  for (const json of await retiredRecords()) await move(dir, json, () => leftoverManifests(dir, json));
 }
 
 let sweeping: Promise<void> | undefined;
