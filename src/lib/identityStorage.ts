@@ -15,6 +15,7 @@ import {
 } from "../crypto/didIdentity";
 import { deleteLocalFile, readLocalFile } from "./localBlocks";
 import { getNode, storage_kv_get, storage_kv_set } from "./mistClient";
+import { retireIdentity } from "./retiredIdentities";
 
 const decoder = new TextDecoder();
 const parse = (bytes: Uint8Array | undefined) => (bytes ? parseDidIdentity(decoder.decode(bytes)) : undefined);
@@ -42,6 +43,7 @@ export function createIdentityStorageBackend(): SharedStorageBackend {
   };
   return {
     store,
+    retire: retireIdentity,
     retrieve: async (pointer) => {
       if (pointer === sharedIdentityKvPointer) return saved();
       const isCurrent = () => localStorage.getItem(sharedIdentityCidKey)?.trim() === pointer;
@@ -64,6 +66,8 @@ export function createIdentityStorageBackend(): SharedStorageBackend {
         if (!moved) await store(bytes);
         const copy = await saved();
         if (copy && (moved || decoder.decode(copy) === decoder.decode(bytes)) && isCurrent()) {
+          // Another DID's record may be the only copy of its key.
+          if (parse(copy)?.privateKeyPkcs8 !== parse(bytes)?.privateKeyPkcs8) await retireIdentity(decoder.decode(bytes));
           // The pointer changes last: an interrupted or failed deletion is then repeated on the next start.
           await deleteLocalFile(pointer);
           pointToStore();

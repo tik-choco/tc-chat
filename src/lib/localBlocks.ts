@@ -1,13 +1,13 @@
 // Reads and deletes files that mistlib stored on this origin, without asking
 // peers. mistlib itself has no such call: storage_get announces the CID of a
 // missing block to every connected peer. Ported from mistseed's local-blocks.
-const BLOCK_DIR = "mistlib-blocks";
+export const BLOCK_DIR = "mistlib-blocks";
 const CID = /^baf[a-z2-7]{20,80}$/;
 /** A CIDv1 of raw bytes with SHA-256, as a manifest lists its chunks. */
 const CHUNK_CID = /bafkrei[a-z2-7]{52}/g;
 
 /** Undefined when it does not exist. Any other failure throws: unreadable is not absent. */
-async function found<T>(entry: Promise<T>): Promise<T | undefined> {
+export async function found<T>(entry: Promise<T>): Promise<T | undefined> {
   try {
     return await entry;
   } catch (error) {
@@ -16,12 +16,12 @@ async function found<T>(entry: Promise<T>): Promise<T | undefined> {
   }
 }
 
-async function openBlocks(): Promise<FileSystemDirectoryHandle | undefined> {
+export async function openDir(name: string): Promise<FileSystemDirectoryHandle | undefined> {
   if (!navigator.storage?.getDirectory) return undefined;
-  return found((await navigator.storage.getDirectory()).getDirectoryHandle(BLOCK_DIR));
+  return found((await navigator.storage.getDirectory()).getDirectoryHandle(name));
 }
 
-async function readBlock(dir: FileSystemDirectoryHandle, cid: string): Promise<Uint8Array | undefined> {
+export async function readBlock(dir: FileSystemDirectoryHandle, cid: string): Promise<Uint8Array | undefined> {
   const handle = await found(dir.getFileHandle(cid));
   const file = handle && (await found(handle.getFile()));
   return file && new Uint8Array(await file.arrayBuffer());
@@ -36,13 +36,13 @@ async function findChunk(dir: FileSystemDirectoryHandle, cid: string): Promise<s
 
 /** The content of a stored file of one chunk. Undefined when a block of it is not on this device; throws when it cannot be read. */
 export async function readLocalFile(cid: string): Promise<Uint8Array | undefined> {
-  const dir = await openBlocks();
+  const dir = await openDir(BLOCK_DIR);
   const chunk = dir && (await findChunk(dir, cid));
   return chunk ? readBlock(dir, chunk) : undefined;
 }
 
 export async function deleteLocalFile(cid: string): Promise<void> {
-  const dir = await openBlocks();
+  const dir = await openDir(BLOCK_DIR);
   const chunk = dir && (await findChunk(dir, cid));
   if (!dir || !chunk) return;
   // The chunk first: without it the manifest gives nothing away.

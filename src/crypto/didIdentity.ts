@@ -39,6 +39,8 @@ export type SharedStorageBackend = {
   store(bytes: Uint8Array): Promise<string>
   /** Undefined only when there is no such record; for the identity, a failed read must throw. */
   retrieve(cid: string): Promise<Uint8Array | undefined>
+  /** Keeps a copy of an identity that is about to be replaced. Must throw unless the copy can be read back. */
+  retire?(json: string): Promise<void>
 }
 
 const identityKey = 'tc-chat-did-identity-v1'
@@ -114,8 +116,11 @@ export async function ensureDidIdentity(storage: JsonStorage = localStorage): Pr
  * this app's local mirror, then another app's mirror, then a freshly minted
  * identity. Mirrors the result locally and publishes it when nothing was shared.
  *
- * When the shared record cannot be read, the local mirror is used and nothing
- * is written. Without a mirror it throws; try again later.
+ * A local mirror of another identity may be the only copy of its key, so the
+ * backend keeps a copy before the mirror is overwritten.
+ *
+ * When the shared record cannot be read, or that copy cannot be made, the
+ * local mirror is used and nothing is written. Without a mirror it throws; try again later.
  */
 export async function ensureSharedDidIdentity(options: {
   backend: SharedStorageBackend
@@ -132,6 +137,14 @@ export async function ensureSharedDidIdentity(options: {
       throw error
     }
     const identity = shared ?? local ?? siblingIdentity(storage) ?? (await createDidIdentity())
+    if (local && local.privateKeyPkcs8 !== identity.privateKeyPkcs8) {
+      try {
+        await backend.retire?.(JSON.stringify(local))
+      } catch (error) {
+        console.warn('tc-chat: failed to keep a copy of the replaced identity', error)
+        return local
+      }
+    }
     storage.setItem(identityKey, JSON.stringify(identity))
     if (!shared) {
       try {
@@ -145,7 +158,7 @@ export async function ensureSharedDidIdentity(options: {
 }
 
 /** One tab or app at a time, under the lock names that the sibling apps use, always in this order. */
-function exclusively<T>(work: () => Promise<T>): Promise<T> {
+export function exclusively<T>(work: () => Promise<T>): Promise<T> {
   const locks = globalThis.navigator?.locks
   if (!locks) return work()
   return locks.request(sharedIdentityKvKey, () => locks.request(sharedIdentityCidKey, work)) as Promise<T>
@@ -202,6 +215,15 @@ export function publicDidIdentity(identity: DidIdentity): PublicDidIdentity {
     keyType: identity.keyType,
     publicKeyMultibase: identity.publicKeyMultibase,
     createdAt: identity.createdAt,
+  }
+}
+
+/** Whether the private key belongs to the DID. */
+export async function ownsDid(identity: DidIdentity): Promise<boolean> {
+  try {
+    return await verifyStringWithDid(identity.did, identity.did, await signStringWithDidIdentity(identity, identity.did))
+  } catch {
+    return false
   }
 }
 

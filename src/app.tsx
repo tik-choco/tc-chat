@@ -90,6 +90,7 @@ import {
   type ChatDisplay,
 } from "./lib/chatStore";
 import { resolveSharedIdentity } from "./lib/identityStorage";
+import { sweepOrphanedIdentities } from "./lib/retiredIdentities";
 import { identityFor } from "./lib/profileDirectory";
 import { loadStoredDidIdentity, setSharedIdentityResolver } from "./crypto/didIdentity";
 import {
@@ -377,7 +378,10 @@ export function App() {
     let cancelled = false;
     const resolve = () => {
       resolveSharedIdentity().then(
-        (identity) => { if (!cancelled) setNodeId(identity.did); },
+        (identity) => {
+          if (!cancelled) setNodeId(identity.did);
+          void sweepOrphanedIdentities();
+        },
         (error) => {
           if (cancelled || loadStoredDidIdentity()) return; // keep using the local identity
           console.warn("tc-chat: the shared identity cannot be read yet", error);
