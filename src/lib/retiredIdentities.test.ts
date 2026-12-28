@@ -1,6 +1,8 @@
 import "../test/webLocks";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createDidIdentity, ensureSharedDidIdentity, sharedIdentityCidKey, sharedIdentityKvPointer } from "../crypto/didIdentity";
+import {
+  createDidIdentity, ensureSharedDidIdentity, sharedIdentityCidKey, sharedIdentityKvKey, sharedIdentityKvPointer,
+} from "../crypto/didIdentity";
 import { createIdentityStorageBackend } from "./identityStorage";
 import { retiredIdentityKvPrefix, retireIdentity } from "./retiredIdentities";
 
@@ -179,6 +181,14 @@ describe("keys of retired DIDs", () => {
       prepare();
       await sweep();
       expect([...blocks.keys()]).toEqual([root]);
+    });
+
+    it("also deletes the manifest that an interrupted move of the current DID left behind", async () => {
+      mist.storage_kv_set.getMockImplementation()!(sharedIdentityKvKey, encoder.encode(json));
+      blocks.delete(chunk);
+      await sweep();
+      expect(blocks.size).toBe(0);
+      expect(retired()).toEqual([]);
     });
 
     it("keeps a manifest of another name", async () => {
