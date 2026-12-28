@@ -13,9 +13,9 @@ import {
   type DidIdentity,
   type SharedStorageBackend,
 } from "../crypto/didIdentity";
-import { deleteLocalFile, readLocalFile } from "./localBlocks";
+import { readLocalFile } from "./localBlocks";
 import { getNode, storage_kv_get, storage_kv_set } from "./mistClient";
-import { retireIdentity } from "./retiredIdentities";
+import { deleteSharedRecord, retireIdentity } from "./retiredIdentities";
 
 const decoder = new TextDecoder();
 const parse = (bytes: Uint8Array | undefined) => (bytes ? parseDidIdentity(decoder.decode(bytes)) : undefined);
@@ -25,7 +25,8 @@ const parse = (bytes: Uint8Array | undefined) => (bytes ? parseDidIdentity(decod
  *
  * Earlier versions stored the record with storage_add and kept its CID as the
  * pointer. `retrieve` reads such a record from this device only, moves it to
- * the key-value store and deletes the blocks. A failed read, of the store or of
+ * the key-value store and deletes the blocks, unless a file of the user needs
+ * them too. A failed read, of the store or of
  * the blocks, throws rather than looking like an absent record, because the
  * caller would answer that by overwriting the shared key.
  */
@@ -69,8 +70,8 @@ export function createIdentityStorageBackend(): SharedStorageBackend {
           // Another DID's record may be the only copy of its key.
           if (parse(copy)?.privateKeyPkcs8 !== parse(bytes)?.privateKeyPkcs8) await retireIdentity(decoder.decode(bytes));
           // The pointer changes last: an interrupted or failed deletion is then repeated on the next start.
-          await deleteLocalFile(pointer);
-          pointToStore();
+          await deleteSharedRecord(pointer, bytes.length);
+          if (isCurrent()) pointToStore();
         }
       } catch (error) {
         // The record itself was read; the move is retried on the next start.

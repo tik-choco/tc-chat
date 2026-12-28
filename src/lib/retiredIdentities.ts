@@ -7,8 +7,10 @@
 // key-value store, one entry per record. Nothing is lost: storage_add with the
 // same name and bytes gives the same CID again. A retired key is never adopted
 // as the current DID.
-import { exclusively, ownsDid, parseDidIdentity } from "../crypto/didIdentity";
-import { BLOCK_DIR, found, openDir, readBlock } from "./localBlocks";
+import {
+  exclusively, ownsDid, parseDidIdentity, sharedIdentityCidKey, sharedIdentityKvKey,
+} from "../crypto/didIdentity";
+import { BLOCK_DIR, findChunk, found, openDir, readBlock } from "./localBlocks";
 import { storage_kv_get, storage_kv_set } from "./mistClient";
 
 /** Followed by the SHA-256 of the record, so an entry never replaces another key. */
@@ -104,10 +106,11 @@ function manifestOf(name: string, size: number, chunk: string): Uint8Array<Array
 
 /**
  * The manifests of the record; undefined when anything else uses the chunk, or a manifest is still being
- * published. Empty when none is left: nothing then tells whether an app or the user stored the chunk.
+ * published (except `shared`, to which the pointer already refers). Empty when none is left: nothing then tells
+ * whether an app or the user stored the chunk.
  */
-async function recordManifests(dir: FileSystemDirectoryHandle, chunk: string, json: string): Promise<string[] | undefined> {
-  const expected = new Set(RECORD_NAMES.map((name) => latin1.decode(manifestOf(name, encoder.encode(json).length, chunk))));
+async function recordManifests(dir: FileSystemDirectoryHandle, chunk: string, size: number, shared?: string): Promise<string[] | undefined> {
+  const expected = new Set(RECORD_NAMES.map((name) => latin1.decode(manifestOf(name, size, chunk))));
   const manifests: string[] = [];
   let foreign = false;
   await forEachParallel(await fileNames(dir, MANIFEST_CID), async (cid) => {
@@ -115,7 +118,7 @@ async function recordManifests(dir: FileSystemDirectoryHandle, chunk: string, js
     if (!file || foreign) return;
     const content = latin1.decode(await file.arrayBuffer());
     if (!content.includes(chunk)) return;
-    if (expected.has(content) && isSettled(file)) manifests.push(cid);
+    if (expected.has(content) && (cid === shared || isSettled(file))) manifests.push(cid);
     else foreign = true;
   });
   return foreign ? undefined : manifests.sort();
@@ -154,10 +157,15 @@ async function leftoverManifests(dir: FileSystemDirectoryHandle, json: string): 
 
 const mentions = (text: string, cids: string[]) => cids.some((cid) => text.includes(cid));
 
-/** Pins, pointers and everything else that the apps keep in localStorage or the key-value store. */
-async function isReferenced(cids: string[]): Promise<boolean> {
+/**
+ * Pins, pointers and everything else that the apps keep in localStorage or the key-value store. For the manifest
+ * `shared`, the shared pointer and a pin of its own do not count: tc-storage pins every record that it shares.
+ */
+async function isReferenced(cids: string[], shared?: string): Promise<boolean> {
   for (let index = 0; index < localStorage.length; index++) {
-    if (mentions(localStorage.getItem(localStorage.key(index) ?? "") ?? "", cids)) return true;
+    const key = localStorage.key(index) ?? "";
+    if (shared && key === sharedIdentityCidKey) continue;
+    if (mentions(localStorage.getItem(key) ?? "", cids)) return true;
   }
   const dir = await openDir(META_DIR);
   if (!dir) return false;
@@ -166,13 +174,19 @@ async function isReferenced(cids: string[]): Promise<boolean> {
   await forEachParallel(await fileNames(dir, /^m_/), async (name) => {
     const bytes = referenced ? undefined : await readBlock(dir, name);
     if (!bytes) return;
-    if (name === PINS_FILE && JSON.parse(utf8.decode(bytes))?.v !== 1) throw new Error("the pins cannot be read");
-    if (mentions(latin1.decode(bytes), cids)) referenced = true;
+    let text = latin1.decode(bytes);
+    if (name === PINS_FILE) {
+      const pins = JSON.parse(utf8.decode(bytes));
+      if (pins?.v !== 1 || typeof pins.roots !== "object") throw new Error("the pins cannot be read");
+      if (shared) delete pins.roots[shared];
+      text = JSON.stringify(pins);
+    }
+    if (mentions(text, cids)) referenced = true;
   });
   return referenced;
 }
 
-/** Whether a block with content or an IndexedDB entry of any app names one of the CIDs. Slow, but only runs once per record. */
+/** Whether a block with content or an IndexedDB entry of any app names one of the CIDs. Slow, but normally runs once per record. */
 async function isMentionedInContent(dir: FileSystemDirectoryHandle, cids: string[]): Promise<boolean> {
   let mentioned = false;
   await forEachParallel(await fileNames(dir, RAW_CID), async (name) => {
@@ -233,8 +247,30 @@ async function databaseMentions(name: string, cids: string[]): Promise<boolean> 
   }
 }
 
-/** Deletes, in this order, the blocks that `find` gives, unless anything refers to them. The record is copied first. */
-async function move(dir: FileSystemDirectoryHandle, json: string, find: () => Promise<string[]>): Promise<void> {
+/**
+ * Deletes the blocks of the shared record, which must have been copied, while the pointer still refers to its
+ * manifest `root`. Keeps all of them when anything else needs one. Throws when that cannot be checked.
+ */
+export async function deleteSharedRecord(root: string, size: number): Promise<void> {
+  const dir = await openDir(BLOCK_DIR);
+  const chunk = dir && (await findChunk(dir, root));
+  if (!dir || !chunk) return;
+  const unused = async () => {
+    if (localStorage.getItem(sharedIdentityCidKey)?.trim() !== root) return [];
+    const manifests = await recordManifests(dir, chunk, size, root);
+    if (!manifests?.includes(root)) return [];
+    const cids = [chunk, ...manifests];
+    return (await isReferenced(cids, root)) ? [] : cids;
+  };
+  const cids = await unused();
+  if (!cids.length || (await isMentionedInContent(dir, cids))) return;
+  // The caller holds the lock, but older apps and tabs do not know it.
+  if ((await unused()).join() !== cids.join()) return;
+  for (const cid of cids) await found(dir.removeEntry(cid));
+}
+
+/** Deletes, in this order, the blocks that `find` gives, unless anything refers to them. `json` is copied first. */
+async function move(dir: FileSystemDirectoryHandle, json: string | undefined, find: () => Promise<string[]>): Promise<void> {
   const unused = async () => {
     const cids = await find();
     return cids.length && !(await isReferenced(cids)) ? cids : [];
@@ -245,7 +281,7 @@ async function move(dir: FileSystemDirectoryHandle, json: string, find: () => Pr
     await exclusively(async () => {
       // Another tab may have stored, pinned or shared it since.
       if ((await unused()).join() !== cids.join()) return;
-      await retireIdentity(json);
+      if (json) await retireIdentity(json);
       for (const cid of cids) await found(dir.removeEntry(cid));
     });
   } catch (error) {
@@ -259,12 +295,15 @@ async function sweep(): Promise<void> {
   if (!dir) return;
   for (const [chunk, json] of await findRecords(dir)) {
     await move(dir, json, async () => {
-      const manifests = await recordManifests(dir, chunk, json);
+      const manifests = await recordManifests(dir, chunk, encoder.encode(json).length);
       // The chunk first: without it the manifests give nothing away, and they can be found again.
       return manifests?.length ? [chunk, ...manifests] : [];
     });
   }
-  for (const json of await retiredRecords()) await move(dir, json, () => leftoverManifests(dir, json));
+  const copies = await retiredRecords();
+  const current = await storage_kv_get(sharedIdentityKvKey);
+  if (current) copies.push(utf8.decode(current));
+  for (const json of copies) await move(dir, undefined, () => leftoverManifests(dir, json));
 }
 
 let sweeping: Promise<void> | undefined;

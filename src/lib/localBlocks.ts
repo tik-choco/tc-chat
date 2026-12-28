@@ -1,4 +1,4 @@
-// Reads and deletes files that mistlib stored on this origin, without asking
+// Reads files that mistlib stored on this origin, without asking
 // peers. mistlib itself has no such call: storage_get announces the CID of a
 // missing block to every connected peer. Ported from mistseed's local-blocks.
 export const BLOCK_DIR = "mistlib-blocks";
@@ -28,7 +28,7 @@ export async function readBlock(dir: FileSystemDirectoryHandle, cid: string): Pr
 }
 
 /** Only for small files: the only chunk that the manifest `cid` lists. */
-async function findChunk(dir: FileSystemDirectoryHandle, cid: string): Promise<string | undefined> {
+export async function findChunk(dir: FileSystemDirectoryHandle, cid: string): Promise<string | undefined> {
   const manifest = CID.test(cid) ? await readBlock(dir, cid) : undefined;
   const chunks = manifest && new TextDecoder("latin1").decode(manifest).match(CHUNK_CID);
   return chunks?.length === 1 ? chunks[0] : undefined;
@@ -39,12 +39,4 @@ export async function readLocalFile(cid: string): Promise<Uint8Array | undefined
   const dir = await openDir(BLOCK_DIR);
   const chunk = dir && (await findChunk(dir, cid));
   return chunk ? readBlock(dir, chunk) : undefined;
-}
-
-export async function deleteLocalFile(cid: string): Promise<void> {
-  const dir = await openDir(BLOCK_DIR);
-  const chunk = dir && (await findChunk(dir, cid));
-  if (!dir || !chunk) return;
-  // The chunk first: without it the manifest gives nothing away.
-  for (const name of [chunk, cid]) await found(dir.removeEntry(name));
 }
