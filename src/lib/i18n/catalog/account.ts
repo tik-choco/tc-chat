@@ -22,6 +22,11 @@ const ja = {
   profileHint:
     "アイコン画像は mistlib ストレージ（storage_add）にアップロードされ、CID として プロフィールに保存されます。プロフィールは DID で署名された同じ ID として tik-choco の他アプリ（mistl など）と共有できます。",
 
+  // SharedIdentityAlert
+  identityMissingTitle: "この端末の共有 ID の鍵が見つかりません。",
+  identityMissingBody:
+    "ほかのアプリと別の ID になるのを防ぐため、新しい ID は作っていません。鍵が見つかるまで、投稿などの ID を使う機能は動きません。",
+
   // PeerProfileModal
   participant: "参加者",
   selfSuffix: "（あなた）",
@@ -110,6 +115,11 @@ const en: typeof ja = {
   vrmNote: "🧑‍🚀 A VR avatar (VRM) is registered on your shared profile (shared with tc-vrsns2)",
   profileHint:
     "Your icon image is uploaded to mistlib storage (storage_add) and saved on your profile as a CID. Your profile is signed with your DID, so the same identity can be shared with other tik-choco apps (such as mistl).",
+
+  // SharedIdentityAlert
+  identityMissingTitle: "The key of this device's shared ID is missing.",
+  identityMissingBody:
+    "No new ID was created, so that your apps don't end up with a different one. Posting and other features that need the ID won't work until the key is found.",
 
   // PeerProfileModal
   participant: "Participant",

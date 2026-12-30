@@ -3,6 +3,7 @@ import { render } from 'preact'
 import './index.css'
 import { App } from './app.tsx'
 import { MistBuildBanner } from './components/MistBuildBanner'
+import { SharedIdentityAlert } from './components/SharedIdentityAlert'
 import { LocaleProvider } from './lib/i18n'
 import { writeAppManifest } from './lib/appManifest'
 import { BUS_VERSION } from './lib/sharedBus'
@@ -12,6 +13,7 @@ render(
   <LocaleProvider>
     <div class="mist-app-frame">
       <MistBuildBanner />
+      <SharedIdentityAlert />
       <div class="mist-app-content"><App /></div>
     </div>
   </LocaleProvider>,

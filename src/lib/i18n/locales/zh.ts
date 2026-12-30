@@ -263,6 +263,11 @@ export const zh: Messages = {
     profileHint:
       "你的头像图片会上传到 mistlib 存储（storage_add），并以 CID 的形式保存在个人资料中。你的资料由 DID 签名，因此同一身份可以在 tik-choco 的其他应用（如 mistl）之间共享。",
 
+    // SharedIdentityAlert
+    identityMissingTitle: "找不到此设备的共享 ID 密钥。",
+    identityMissingBody:
+      "为避免与其他应用的 ID 不一致，没有创建新的 ID。在找到密钥之前，发帖等需要 ID 的功能无法使用。",
+
     // PeerProfileModal
     participant: "参与者",
     selfSuffix: "（你）",

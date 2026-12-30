@@ -268,6 +268,11 @@ export const es: Messages = {
     profileHint:
       "Tu imagen de perfil se sube al almacenamiento de mistlib (storage_add) y se guarda en tu perfil como un CID. Tu perfil está firmado con tu DID, por lo que puedes compartir esa misma identidad con otras apps de tik-choco (como mistl).",
 
+    // SharedIdentityAlert
+    identityMissingTitle: "No se encuentra la clave del ID compartido de este dispositivo.",
+    identityMissingBody:
+      "No se creó un ID nuevo, para evitar que tus apps terminen con uno distinto. Publicar y las demás funciones que usan el ID no funcionarán hasta que se encuentre la clave.",
+
     // PeerProfileModal
     participant: "Participante",
     selfSuffix: " (Tú)",

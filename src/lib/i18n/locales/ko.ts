@@ -263,6 +263,11 @@ export const ko: Messages = {
     profileHint:
       "프로필 이미지는 mistlib 스토리지(storage_add)에 업로드되어 CID로 프로필에 저장됩니다. 프로필은 DID로 서명된 동일한 ID이므로 tik-choco의 다른 앱(mistl 등)과 공유할 수 있습니다.",
 
+    // SharedIdentityAlert
+    identityMissingTitle: "이 기기의 공유 ID 키를 찾을 수 없어요.",
+    identityMissingBody:
+      "다른 앱과 ID가 달라지지 않도록 새 ID는 만들지 않았어요. 키를 찾을 때까지 글쓰기 등 ID를 쓰는 기능은 작동하지 않아요.",
+
     // PeerProfileModal
     participant: "참가자",
     selfSuffix: " (나)",

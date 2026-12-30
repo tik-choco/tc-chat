@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createDidIdentity, ensureSharedDidIdentity, sharedIdentityCidKey, sharedIdentityKvKey, sharedIdentityKvPointer,
+  createDidIdentity, SharedIdentityMissingError, ensureSharedDidIdentity, sharedIdentityCidKey, sharedIdentityKvKey, sharedIdentityKvPointer,
 } from "../crypto/didIdentity";
 import { createIdentityStorageBackend } from "./identityStorage";
 
@@ -157,6 +157,16 @@ describe("identity storage backend", () => {
     expect(localStorage.getItem(sharedIdentityCidKey)).toBe(root);
     expect(files.size).toBe(2);
     expect(mist.storage_kv_set).not.toHaveBeenCalled();
+  });
+
+  it.each([sharedIdentityKvPointer, root])("changes nothing when the record of the pointer %s is lost and there is no mirror", async pointer => {
+    const files = memoryBlocks(new Uint8Array());
+    files.clear();
+    localStorage.setItem(sharedIdentityCidKey, pointer);
+    await expect(resolve()).rejects.toThrow(SharedIdentityMissingError);
+    expect({ ...localStorage }).toEqual({ [sharedIdentityCidKey]: pointer });
+    expect(mist.storage_kv_set).not.toHaveBeenCalled();
+    expect(files.size).toBe(0);
   });
 
   it("does not overwrite the shared key when it cannot be read", async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   createDidIdentity,
   didKeyFromEd25519PublicKey,
@@ -9,6 +9,7 @@ import {
   loadStoredDidIdentity,
   parseDidIdentity,
   setSharedIdentityResolver,
+  SharedIdentityMissingError,
   sharedIdentityKvPointer,
   signStringWithDidIdentity,
   verifyStringWithDid,
@@ -153,6 +154,39 @@ describe("didIdentity (ported from tc-storage)", () => {
       await expect(ensureSharedDidIdentity({ backend: damaged })).rejects.toThrow();
       expect(loadStoredDidIdentity()).toBeUndefined();
       expect(localStorage.getItem(pointerKey)).toBe("cid-0");
+    });
+
+    it.each([sharedIdentityKvPointer, "bafy-dummy", ` ${sharedIdentityKvPointer} `])(
+      "neither mints nor writes when the pointer %j is left without a record or a mirror", async pointer => {
+        const backend = { ...fakeBackend(), store: vi.fn(async () => "cid-new"), retire: vi.fn(async () => {}) };
+        localStorage.setItem(pointerKey, pointer);
+        const generateKey = vi.spyOn(crypto.subtle, "generateKey");
+        try {
+          for (let start = 0; start < 2; start++) {
+            await expect(ensureSharedDidIdentity({ backend })).rejects.toThrow(SharedIdentityMissingError);
+          }
+          expect(generateKey).not.toHaveBeenCalled();
+        } finally {
+          generateKey.mockRestore();
+        }
+        expect(backend.store).not.toHaveBeenCalled();
+        expect(backend.retire).not.toHaveBeenCalled();
+        expect({ ...localStorage }).toEqual({ [pointerKey]: pointer });
+      });
+
+    it.each(["tc-chat", "tc-storage"])("publishes the mirror of %s again when the record is lost", async app => {
+      const mirror = await createDidIdentity();
+      localStorage.setItem(`${app}-did-identity-v1`, JSON.stringify(mirror));
+      localStorage.setItem(pointerKey, sharedIdentityKvPointer);
+      const backend = fakeBackend();
+      expect(await ensureSharedDidIdentity({ backend })).toEqual(mirror);
+      expect(loadStoredDidIdentity()).toEqual(mirror);
+      expect(parseDidIdentity(new TextDecoder().decode(await backend.retrieve(localStorage.getItem(pointerKey)!)))).toEqual(mirror);
+    });
+
+    it.each(["", " "])("still mints when the pointer is %j", async pointer => {
+      localStorage.setItem(pointerKey, pointer);
+      expect(await ensureSharedDidIdentity({ backend: fakeBackend() })).toEqual(loadStoredDidIdentity());
     });
 
     it("adopts another app's mirror before minting a DID", async () => {
