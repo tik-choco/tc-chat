@@ -18,7 +18,8 @@
 // (see lib/identityStorage.ts), never in a CID-addressed block. tc-chat
 // prefers the shared identity when present; otherwise it promotes its local
 // identity to the shared store. A record that cannot be read is not a missing
-// record: a new DID is minted only when no copy of an earlier one exists.
+// record: a new DID is minted only when no copy of an earlier one exists and
+// no pointer says that there was one.
 import { base64ToBytes, bytesToBase64, concatBytes, toArrayBuffer } from './cryptoEncoding'
 
 export type PublicDidIdentity = {
@@ -41,6 +42,14 @@ export type SharedStorageBackend = {
   retrieve(cid: string): Promise<Uint8Array | undefined>
   /** Keeps a copy of an identity that is about to be replaced. Must throw unless the copy can be read back. */
   retire?(json: string): Promise<void>
+}
+
+/** The pointer says that the apps share a DID, but neither the record nor a mirror of it is left. Nothing was written. */
+export class SharedIdentityMissingError extends Error {
+  constructor() {
+    super('The key of the shared identity is missing')
+    this.name = 'SharedIdentityMissingError'
+  }
 }
 
 const identityKey = 'tc-chat-did-identity-v1'
@@ -114,7 +123,9 @@ export async function ensureDidIdentity(storage: JsonStorage = localStorage): Pr
 /**
  * Resolves the shared cross-app DID identity: the shared record first, then
  * this app's local mirror, then another app's mirror, then a freshly minted
- * identity. Mirrors the result locally and publishes it when nothing was shared.
+ * identity. A new one is minted only without a pointer; with one, the shared
+ * key was lost, and this throws SharedIdentityMissingError instead of giving
+ * every app another DID. Mirrors the result locally and publishes it when nothing was shared.
  *
  * A local mirror of another identity may be the only copy of its key, so the
  * backend keeps a copy before the mirror is overwritten.
@@ -136,7 +147,7 @@ export async function ensureSharedDidIdentity(options: {
       if (local) return local
       throw error
     }
-    const identity = shared ?? local ?? siblingIdentity(storage) ?? (await createDidIdentity())
+    const identity = shared ?? local ?? siblingIdentity(storage) ?? (await mintSharedIdentity(storage))
     if (local && local.privateKeyPkcs8 !== identity.privateKeyPkcs8) {
       try {
         await backend.retire?.(JSON.stringify(local))
@@ -155,6 +166,11 @@ export async function ensureSharedDidIdentity(options: {
     }
     return identity
   })
+}
+
+async function mintSharedIdentity(storage: JsonStorage): Promise<DidIdentity> {
+  if (storage.getItem(sharedIdentityCidKey)?.trim()) throw new SharedIdentityMissingError()
+  return createDidIdentity()
 }
 
 /** One tab or app at a time, under the lock names that the sibling apps use, always in this order. */

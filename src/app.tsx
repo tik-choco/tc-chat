@@ -92,7 +92,7 @@ import {
 import { resolveSharedIdentity } from "./lib/identityStorage";
 import { sweepOrphanedIdentities } from "./lib/retiredIdentities";
 import { identityFor } from "./lib/profileDirectory";
-import { loadStoredDidIdentity, setSharedIdentityResolver } from "./crypto/didIdentity";
+import { loadStoredDidIdentity, SharedIdentityMissingError, setSharedIdentityResolver } from "./crypto/didIdentity";
 import {
   DEFAULT_TEXT_CHANNEL_ID,
   DEFAULT_VOICE_CHANNEL_ID,
@@ -383,8 +383,11 @@ export function App() {
           void sweepOrphanedIdentities();
         },
         (error) => {
-          if (cancelled || loadStoredDidIdentity()) return; // keep using the local identity
-          console.warn("tc-chat: the shared identity cannot be read yet", error);
+          if (cancelled || stored) return; // keep using the local identity
+          // A lost key is shown by SharedIdentityAlert until an attempt finds it.
+          if (!(error instanceof SharedIdentityMissingError)) {
+            console.warn("tc-chat: the shared identity cannot be read yet", error);
+          }
           retry = setTimeout(resolve, 5_000);
         },
       );

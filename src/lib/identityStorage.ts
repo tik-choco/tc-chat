@@ -7,6 +7,7 @@
 import {
   ensureSharedDidIdentity,
   parseDidIdentity,
+  SharedIdentityMissingError,
   sharedIdentityCidKey,
   sharedIdentityKvKey,
   sharedIdentityKvPointer,
@@ -82,11 +83,37 @@ export function createIdentityStorageBackend(): SharedStorageBackend {
   };
 }
 
+let missing = false;
+const missingListeners = new Set<() => void>();
+
+function setMissing(value: boolean) {
+  if (missing === value) return;
+  missing = value;
+  if (value) console.warn("tc-chat: the key of the shared identity is missing; no new identity was created");
+  for (const listener of missingListeners) listener();
+}
+
+/** Whether the shared key was found to be lost. Stays true until a later attempt finds it again. */
+export const isSharedIdentityMissing = () => missing;
+
+export function subscribeSharedIdentityMissing(listener: () => void): () => void {
+  missingListeners.add(listener);
+  return () => { missingListeners.delete(listener); };
+}
+
 let resolving: Promise<DidIdentity> | undefined;
 
 /** The DID that every tc-* app on this origin shares. Rejects when it cannot be read and no mirror stands in. */
 export function resolveSharedIdentity(): Promise<DidIdentity> {
   return (resolving ??= getNode()
     .then(() => ensureSharedDidIdentity({ backend: createIdentityStorageBackend() }))
+    .then((identity) => {
+      setMissing(false);
+      return identity;
+    }, (error) => {
+      // Any other failure says nothing about the key, so it changes nothing here.
+      if (error instanceof SharedIdentityMissingError) setMissing(true);
+      throw error;
+    })
     .finally(() => { resolving = undefined; }));
 }

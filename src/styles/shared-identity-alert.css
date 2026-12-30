@@ -1,0 +1,17 @@
+.shared-identity-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  flex: none;
+  padding: 0.6rem 1.25rem;
+  padding-top: calc(0.6rem + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.shared-identity-alert-icon {
+  flex: none;
+}
