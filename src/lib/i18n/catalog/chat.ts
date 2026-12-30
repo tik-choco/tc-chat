@@ -36,6 +36,7 @@ const ja = {
   voiceRecording: "録音中…",
   voiceStopRecording: "録音を停止",
   voiceCancelRecording: "録音をキャンセル",
+  voiceSendFailed: "送信できませんでした。録音は残っています。",
   voiceMicDenied: "マイクにアクセスできませんでした。ブラウザの設定でマイクの利用を許可してください。",
   // GifPicker
   gifPickerTitle: "GIF を選択",
@@ -100,6 +101,7 @@ const en: typeof ja = {
   voiceRecording: "Recording…",
   voiceStopRecording: "Stop recording",
   voiceCancelRecording: "Cancel recording",
+  voiceSendFailed: "Couldn't send. Your recording is still here.",
   voiceMicDenied: "Couldn't access the microphone. Please allow microphone access in your browser settings.",
   // GifPicker
   gifPickerTitle: "Choose a GIF",

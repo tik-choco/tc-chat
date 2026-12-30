@@ -45,16 +45,18 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   setSharedIdentityResolver(undefined);
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 function Chat() {
-  const { nodes, createPost, editPost } = usePostStream(ROOM, "chat", "Dummy");
+  const { nodes, createPost, createMedia, editPost } = usePostStream(ROOM, "chat", "Dummy");
   const call = { joined: false, participantsByChannel: new Map(), remoteTracks: [] };
   const props = {
     roomId: ROOM, roomName: "r", localNodeId: owner.did, messages: nodes, ready: true, chatDisplay: "list",
     directory: {}, peers: [], typingNames: [], voice: call, screenShare: call, videoCall: call, onTyping() {},
     onSendText: (text: string, parentId: string | null) => createPost({ parentId, kind: "text", text }),
+    onSendFile: (file: File) => createMedia(file),
     onEditMessage: (id: string, text: string) => editPost(id, { text }),
   } as unknown as ComponentProps<typeof ChatWindow>;
   return <ChatWindow {...props} />;
@@ -124,6 +126,33 @@ it("keeps a chat message and its reply target", async () => {
   expect(container.querySelector(".reply-bar")).toBeNull();
   await waitFor(() => expect(loadPosts("chat", ROOM)).toHaveLength(2));
   expect(loadPosts("chat", ROOM).find((post) => post.id !== "own")).toMatchObject({ text: "hello\nworld", parentId: "own" });
+});
+
+it("keeps a voice recording", async () => {
+  class FakeMediaRecorder {
+    static isTypeSupported = () => true;
+    state = "inactive";
+    ondataavailable?: (e: { data: Blob }) => void;
+    onstop?: () => void;
+    start() { this.state = "recording"; }
+    stop() {
+      this.state = "inactive";
+      this.ondataavailable?.({ data: new Blob(["dummy"]) });
+      this.onstop?.();
+    }
+  }
+  vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+  Object.defineProperty(navigator, "mediaDevices", {
+    value: { getUserMedia: async () => ({ getTracks: () => [] }) }, configurable: true,
+  });
+  const { container, getByLabelText, findByLabelText } = render(<Chat />);
+  fireEvent.click(getByLabelText("音声メッセージを録音"));
+  fireEvent.click(await findByLabelText("録音を停止"));
+  await waitFor(() => expect(container.querySelector("audio")).not.toBeNull());
+  await failThenSend(container, () => fireEvent.click(field(container, ".voice-recorder .send-btn")), () =>
+    expect(container.querySelector(".voice-recorder audio")).not.toBeNull());
+  await waitFor(() => expect(container.querySelector(".voice-recorder")).toBeNull());
+  expect(loadPosts("chat", ROOM)).toMatchObject([{ kind: "media", mimeType: "audio/webm;codecs=opus", fileSize: 5 }]);
 });
 
 it("keeps the editor of a chat message open", async () => {

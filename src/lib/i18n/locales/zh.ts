@@ -92,6 +92,7 @@ export const zh: Messages = {
     voiceRecording: "录音中…",
     voiceStopRecording: "停止录音",
     voiceCancelRecording: "取消录音",
+    voiceSendFailed: "发送失败。你的录音仍然保留。",
     voiceMicDenied: "无法访问麦克风，请在浏览器设置中允许使用麦克风。",
     // GifPicker
     gifPickerTitle: "选择 GIF",

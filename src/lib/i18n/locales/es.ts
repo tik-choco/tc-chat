@@ -93,6 +93,7 @@ export const es: Messages = {
     voiceRecording: "Grabando…",
     voiceStopRecording: "Detener grabación",
     voiceCancelRecording: "Cancelar grabación",
+    voiceSendFailed: "No se pudo enviar. Tu grabación sigue aquí.",
     voiceMicDenied:
       "No se pudo acceder al micrófono. Permite el acceso al micrófono en la configuración de tu navegador.",
     // GifPicker
