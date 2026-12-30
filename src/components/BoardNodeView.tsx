@@ -66,7 +66,7 @@ export function BoardNodeView(props: {
   depth: number;
   localId: string | null;
   directory: ProfileDirectory;
-  onCreate: (input: CreatePostInput) => void;
+  onCreate: (input: CreatePostInput) => void | Promise<void>;
   onToggleReaction: (targetId: string, emoji: string) => void;
   onEdit: (
     targetId: string,
@@ -76,7 +76,7 @@ export function BoardNodeView(props: {
       thumb?: { bytes: Uint8Array; mimeType: string } | null;
       capacity?: number | null;
     },
-  ) => void;
+  ) => void | Promise<void>;
   onDelete: (targetId: string) => void;
 }) {
   const t = useT();
@@ -87,6 +87,7 @@ export function BoardNodeView(props: {
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftText, setDraftText] = useState("");
+  const [editFailed, setEditFailed] = useState(false);
   // Capacity edit tri-state, mirroring editThumb: undefined = keep the
   // existing capacity as-is, otherwise the raw input string (validated and
   // converted to number|null on save).
@@ -130,6 +131,7 @@ export function BoardNodeView(props: {
   function startEdit() {
     setDraftTitle(node.title ?? "");
     setDraftText(node.text ?? "");
+    setEditFailed(false);
     setDraftCapacity(undefined);
     setEditThumb(undefined);
     setEditThumbPreviewUrl(null);
@@ -160,7 +162,7 @@ export function BoardNodeView(props: {
     setEditThumbPreviewUrl(null);
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     const text = draftText.trim();
     if (!text) return;
     // Same tri-state contract as thumb: undefined (untouched) omits the
@@ -176,15 +178,21 @@ export function BoardNodeView(props: {
         capacityValue = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
       }
     }
-    onEdit(node.id, {
-      text,
-      title: draftTitle,
-      // Only mention `thumb` at all when the user actually changed it —
-      // omitting it tells editPost to leave the existing thumbCid alone.
-      ...(editThumb !== undefined ? { thumb: editThumb } : {}),
-      ...(capacityValue !== undefined ? { capacity: capacityValue } : {}),
-    });
-    setEditing(false);
+    setEditFailed(false);
+    try {
+      await onEdit(node.id, {
+        text,
+        title: draftTitle,
+        // Only mention `thumb` at all when the user actually changed it —
+        // omitting it tells editPost to leave the existing thumbCid alone.
+        ...(editThumb !== undefined ? { thumb: editThumb } : {}),
+        ...(capacityValue !== undefined ? { capacity: capacityValue } : {}),
+      });
+      setEditing(false);
+    } catch (error) {
+      console.error("tc-chat: failed to send the edit", error);
+      setEditFailed(true);
+    }
   }
 
   return (
@@ -278,6 +286,7 @@ export function BoardNodeView(props: {
                   if (e.key === "Escape") setEditing(false);
                 }}
               />
+              {editFailed && <p class="form-error" role="alert">{t("common.sendFailed")}</p>}
               <div class="board-node-edit-actions">
                 <button type="button" class="send-btn" onClick={saveEdit}>
                   {t("common.save")}
@@ -397,8 +406,8 @@ export function BoardNodeView(props: {
               mode="reply"
               parentId={node.id}
               autoFocus
-              onSubmit={(input) => {
-                onCreate(input);
+              onSubmit={async (input) => {
+                await onCreate(input);
                 setReplying(false);
               }}
               onCancel={() => setReplying(false)}

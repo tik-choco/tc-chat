@@ -35,7 +35,8 @@ function fromDatetimeLocal(value: string): number | undefined {
 export function CalendarEventComposer(props: {
   mode: "create" | "edit";
   initial?: EventFormValues;
-  onSubmit: (input: EventFormValues) => void;
+  /** A rejection means the event was not sent: the form keeps its content. */
+  onSubmit: (input: EventFormValues) => void | Promise<void>;
   onCancel: () => void;
 }) {
   const t = useT();
@@ -46,9 +47,11 @@ export function CalendarEventComposer(props: {
   const [location, setLocation] = useState(initial?.location ?? "");
   const [text, setText] = useState(initial?.text ?? "");
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
 
-  function handleSubmit(e: JSX.TargetedEvent<HTMLFormElement>) {
+  async function handleSubmit(e: JSX.TargetedEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (sending) return;
     if (!title.trim()) {
       setError(t("calendar.errTitle"));
       return;
@@ -58,13 +61,21 @@ export function CalendarEventComposer(props: {
       setError(t("calendar.errStartsAt"));
       return;
     }
-    onSubmit({
-      title: title.trim(),
-      text: text.trim() || undefined,
-      startsAt: startsAtMs,
-      endsAt: fromDatetimeLocal(endsAt),
-      location: location.trim() || undefined,
-    });
+    setSending(true);
+    try {
+      await onSubmit({
+        title: title.trim(),
+        text: text.trim() || undefined,
+        startsAt: startsAtMs,
+        endsAt: fromDatetimeLocal(endsAt),
+        location: location.trim() || undefined,
+      });
+    } catch (error) {
+      console.error("tc-chat: failed to send the event", error);
+      setError(t("common.sendFailed"));
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -107,13 +118,13 @@ export function CalendarEventComposer(props: {
         onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
       />
 
-      {error && <p class="form-error">{error}</p>}
+      {error && <p class="form-error" role="alert">{error}</p>}
 
       <div class="composer-actions">
         <button type="button" class="composer-cancel" onClick={onCancel}>
           {t("common.cancel")}
         </button>
-        <button type="submit" class="send-btn">
+        <button type="submit" class="send-btn" disabled={sending}>
           {mode === "edit" ? t("common.save") : t("calendar.newEvent")}
         </button>
       </div>

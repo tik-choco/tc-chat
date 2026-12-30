@@ -21,7 +21,8 @@ function splitTokens(value: string): string[] {
 export function NodeComposer(props: {
   mode: "root" | "reply";
   parentId: string | null;
-  onSubmit: (input: CreatePostInput) => void;
+  /** A rejection means the post was not sent: the form keeps its content. */
+  onSubmit: (input: CreatePostInput) => void | Promise<void>;
   onCancel?: () => void;
   autoFocus?: boolean;
   /** Pre-fills the composer (e.g. importing a tc-note article) — captured once
@@ -38,6 +39,7 @@ export function NodeComposer(props: {
   const [tags, setTags] = useState("");
   const [capacity, setCapacity] = useState("");
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
   const [thumb, setThumb] = useState<ThumbResult | null>(null);
   const [thumbPreviewUrl, setThumbPreviewUrl] = useState<string | null>(null);
   const thumbInputRef = useRef<HTMLInputElement>(null);
@@ -83,8 +85,9 @@ export function NodeComposer(props: {
     clearThumb();
   }
 
-  function handleSubmit(e: JSX.TargetedEvent<HTMLFormElement>) {
+  async function handleSubmit(e: JSX.TargetedEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (sending) return;
     if (!text.trim()) {
       setError(isProject ? t("board.errRecruitBody") : t("board.errBody"));
       return;
@@ -98,17 +101,25 @@ export function NodeComposer(props: {
       isProject && capacity.trim() && Number.isInteger(parsedCapacity) && parsedCapacity > 0
         ? parsedCapacity
         : undefined;
-    onSubmit({
-      parentId,
-      kind: mode === "root" ? kind : "text",
-      title: mode === "root" ? title.trim() || undefined : undefined,
-      text: text.trim(),
-      roles: isProject ? splitTokens(roles) : undefined,
-      tags: isProject ? splitTokens(tags) : undefined,
-      thumb: thumb ?? undefined,
-      capacity: capacityValue,
-    });
-    reset();
+    setSending(true);
+    try {
+      await onSubmit({
+        parentId,
+        kind: mode === "root" ? kind : "text",
+        title: mode === "root" ? title.trim() || undefined : undefined,
+        text: text.trim(),
+        roles: isProject ? splitTokens(roles) : undefined,
+        tags: isProject ? splitTokens(tags) : undefined,
+        thumb: thumb ?? undefined,
+        capacity: capacityValue,
+      });
+      reset();
+    } catch (error) {
+      console.error("tc-chat: failed to send the post", error);
+      setError(t("common.sendFailed"));
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -217,7 +228,7 @@ export function NodeComposer(props: {
         </div>
       )}
 
-      {error && <p class="form-error">{error}</p>}
+      {error && <p class="form-error" role="alert">{error}</p>}
 
       <div class="composer-actions">
         {onCancel && (
@@ -225,7 +236,7 @@ export function NodeComposer(props: {
             {t("common.cancel")}
           </button>
         )}
-        <button type="submit" class="send-btn">
+        <button type="submit" class="send-btn" disabled={sending}>
           {mode === "reply" ? t("board.reply") : isProject ? t("board.submitRecruit") : t("board.submitPost")}
         </button>
       </div>

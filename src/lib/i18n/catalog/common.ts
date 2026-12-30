@@ -27,6 +27,8 @@ const ja = {
   // (e.g. the author is offline and nobody else is relaying it) — distinct
   // from a still-in-flight loading state.
   mediaUnavailable: "コンテンツを利用できません（投稿者がオフラインの可能性があります）",
+  // A post or an edit was not sent; the composer still holds it.
+  sendFailed: "送信できませんでした。入力した内容は残っています。",
 };
 
 const en: typeof ja = {
@@ -48,6 +50,7 @@ const en: typeof ja = {
   irreversible: "This action cannot be undone.",
   retry: "Retry",
   mediaUnavailable: "Content unavailable (poster may be offline)",
+  sendFailed: "Couldn't send. What you wrote is still here.",
 };
 
 export const common = { ja, en };

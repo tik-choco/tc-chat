@@ -446,9 +446,12 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       channel !== DEFAULT_TEXT_CHANNEL_ID ? { channel } : {};
   }
 
-  /** Text / project / event posts and comments (a structured JSON body). */
+  /**
+   * Text / project / event posts and comments (a structured JSON body).
+   * Rejects when the post was not sent, so that the composer keeps its text.
+   */
   async function createPost(input: CreatePostInput) {
-    if (!roomId) return;
+    if (!roomId) throw new Error("the room is not joined");
     // Every other kind requires body text, but a calendar event's description
     // is optional — only its title (checked here) and startsAt (enforced by
     // the calendar UI) are mandatory.
@@ -664,6 +667,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
    * Edits the local author's OWN structured post (text/project/event). The
    * edited body is re-stored (new CID) and broadcast as a signed post-edit
    * wire. Media/file posts aren't editable — their CID is the file bytes.
+   * Rejects when the edit was not sent, like createPost.
    */
   async function editPost(
     targetId: string,
@@ -679,7 +683,7 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
       capacity?: number | null;
     },
   ) {
-    if (!roomId) return;
+    if (!roomId) throw new Error("the room is not joined");
     const identity = await ensureDidIdentity();
     const target = loadPosts(surface, roomId).find((n) => n.id === targetId);
     // Never emit an edit for a post we don't own — receivers would reject it

@@ -181,7 +181,8 @@ export function MessageBubble(props: {
   onToggleReaction: (targetId: string, emoji: string) => void;
   /** Start composing a reply to this message (ChatWindow owns the reply-target state). */
   onReply: (targetId: string) => void;
-  onEditMessage: (targetId: string, text: string) => void;
+  /** A rejection means the edit was not sent: the editor stays open. */
+  onEditMessage: (targetId: string, text: string) => void | Promise<void>;
   onDeleteMessage: (targetId: string) => void;
   /** Open the sender's read-only profile card (fromId is their DID). */
   onOpenProfile: (did: string, fallbackName: string) => void;
@@ -212,6 +213,7 @@ export function MessageBubble(props: {
   const t = useT();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [editFailed, setEditFailed] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const editRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -245,13 +247,20 @@ export function MessageBubble(props: {
 
   function startEdit() {
     setDraft(message.text ?? "");
+    setEditFailed(false);
     setEditing(true);
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     const text = draft.trim();
-    if (text && text !== message.text) onEditMessage(message.id, text);
-    setEditing(false);
+    setEditFailed(false);
+    try {
+      if (text && text !== message.text) await onEditMessage(message.id, text);
+      setEditing(false);
+    } catch (error) {
+      console.error("tc-chat: failed to send the edit", error);
+      setEditFailed(true);
+    }
   }
 
   // Shift-click deletes immediately (power-user shortcut); a plain click opens
@@ -365,12 +374,13 @@ export function MessageBubble(props: {
           if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            saveEdit();
+            void saveEdit();
           } else if (e.key === "Escape") {
             setEditing(false);
           }
         }}
       />
+      {editFailed && <p class="form-error" role="alert">{t("common.sendFailed")}</p>}
       <div class="msg-edit-actions">
         <button type="button" class="msg-edit-btn msg-edit-btn--save" onClick={saveEdit}>
           {t("common.save")}

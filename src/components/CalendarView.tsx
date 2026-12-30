@@ -18,8 +18,8 @@ export function CalendarView(props: {
   ready: boolean;
   history?: RoomHistoryState;
   directory: ProfileDirectory;
-  onCreate: (input: EventFormValues) => void;
-  onEdit: (id: string, input: EventFormValues) => void;
+  onCreate: (input: EventFormValues) => void | Promise<void>;
+  onEdit: (id: string, input: EventFormValues) => void | Promise<void>;
   onDelete: (id: string) => void;
 }) {
   const { roomName, localNodeId, events, ready, history = "ready", directory, onCreate, onEdit, onDelete } = props;
@@ -33,8 +33,8 @@ export function CalendarView(props: {
   const upcoming = useMemo(() => groups.filter((g) => !isPastDay(g.dayStart, now)), [groups, now]);
   const past = useMemo(() => groups.filter((g) => isPastDay(g.dayStart, now)), [groups, now]);
 
-  function handleCreate(input: EventFormValues) {
-    onCreate(input);
+  async function handleCreate(input: EventFormValues) {
+    await onCreate(input);
     setComposing(false);
   }
 
