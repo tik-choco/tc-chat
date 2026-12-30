@@ -95,7 +95,7 @@ export function ChatWindow(props: {
    * it does not come from MessageInput (which stays reply-agnostic).
    * A rejection means the text was not sent. */
   onSendText: (text: string, replyToId?: string | null) => void | Promise<void>;
-  onSendFile: (file: File) => void;
+  onSendFile: (file: File) => void | Promise<void>;
   onSendStoredFile: (entry: TcStorageFileEntry) => void;
   onToggleReaction: (targetId: string, emoji: string) => void;
   onEditMessage: (targetId: string, text: string) => void | Promise<void>;

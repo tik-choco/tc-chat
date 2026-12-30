@@ -1623,6 +1623,12 @@
 
 .voice-recorder--preview {
   align-items: center;
+  flex-wrap: wrap;
+}
+
+.voice-recorder--preview > .form-error {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .voice-recorder-audio {

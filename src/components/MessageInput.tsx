@@ -25,7 +25,8 @@ export function MessageInput(props: {
   onTyping?: () => void;
   /** A rejection means the text was not sent: it is put back into the field. */
   onSendText: (text: string) => void | Promise<void>;
-  onSendFile: (file: File) => void;
+  /** A rejection means the file was not sent: a voice recording stays for another try. */
+  onSendFile: (file: File) => void | Promise<void>;
   onSendStoredFile: (entry: TcStorageFileEntry) => void;
 }) {
   const t = useT();
@@ -209,7 +210,13 @@ export function MessageInput(props: {
             )}
           </>
         )}
-        <VoiceRecorder disabled={props.disabled} onSend={props.onSendFile} onActiveChange={setVoiceActive} />
+        <VoiceRecorder
+          key={props.roomId}
+          roomId={props.roomId}
+          disabled={props.disabled}
+          onSend={props.onSendFile}
+          onActiveChange={setVoiceActive}
+        />
         {!voiceActive && (
           <>
             <button

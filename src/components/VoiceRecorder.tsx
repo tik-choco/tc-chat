@@ -5,7 +5,24 @@ import { useT } from "../lib/i18n";
 // Auto-stop long recordings so a stuck/forgotten mic doesn't grow forever.
 const MAX_RECORD_SECONDS = 5 * 60;
 
-type RecorderState = "idle" | "requesting" | "recording" | "preview" | "error";
+type RecorderState = "idle" | "requesting" | "recording" | "error";
+
+interface Recording {
+  file: File;
+  status: "ready" | "sending" | "failed";
+}
+
+// Finished recordings by room, until they are sent or cancelled. Kept outside
+// the component so that a send that fails after the user moved to another room
+// or tab doesn't lose the clip. In memory only: a reload drops them.
+const recordings = new Map<string, Recording>();
+const recordingListeners = new Set<() => void>();
+
+function setRecording(roomId: string, recording: Recording | null) {
+  if (recording) recordings.set(roomId, recording);
+  else recordings.delete(roomId);
+  recordingListeners.forEach((listener) => listener());
+}
 
 /** MediaRecorder mime negotiation: prefer opus-in-webm, fall back to plain
  * webm, then mp4 for Safari (which has no webm encoder at all). */
@@ -39,13 +56,19 @@ function formatElapsed(totalSeconds: number): string {
  * Renders just the mic button while idle; once recording starts it reports
  * `onActiveChange(true)` so MessageInput can swap out the rest of the input
  * row for this component's own (indicator/preview) row.
+ *
+ * Mount it with `key={roomId}`: a recording belongs to the room it was made in.
  */
 export function VoiceRecorder(props: {
+  roomId: string;
   disabled: boolean;
-  onSend: (file: File) => void;
+  /** A rejection means the recording was not sent: its preview stays. */
+  onSend: (file: File) => void | Promise<void>;
   onActiveChange: (active: boolean) => void;
 }) {
   const t = useT();
+  const { roomId } = props;
+  const [recording, setShownRecording] = useState(() => recordings.get(roomId));
   const [state, setState] = useState<RecorderState>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -53,9 +76,7 @@ export function VoiceRecorder(props: {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const mimeRef = useRef<{ mime: string; ext: string } | null>(null);
-  const blobRef = useRef<Blob | null>(null);
-  const previewUrlRef = useRef<string | null>(null);
+  const unmountedRef = useRef(false);
   const timerRef = useRef<number | null>(null);
 
   const supported = typeof MediaRecorder !== "undefined";
@@ -74,20 +95,35 @@ export function VoiceRecorder(props: {
     streamRef.current = null;
   }
 
-  function revokePreview() {
-    if (previewUrlRef.current) {
-      URL.revokeObjectURL(previewUrlRef.current);
-      previewUrlRef.current = null;
-    }
-  }
+  useEffect(() => {
+    const update = () => setShownRecording(recordings.get(roomId));
+    recordingListeners.add(update);
+    update();
+    return () => {
+      recordingListeners.delete(update);
+    };
+  }, [roomId]);
+
+  const file = recording?.file;
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+      setPreviewUrl(null);
+    };
+  }, [file]);
 
   // Unmount safety net: a mid-recording navigation away must still stop the
-  // mic and free the preview blob URL.
+  // mic. What was recorded so far waits as a preview in its room (see onstop).
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       stopTimer();
+      if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
       stopStream();
-      revokePreview();
     };
     // Mount-only on purpose: this is cleanup-only, and everything it touches is
     // held in refs, which are stable for the component's lifetime.
@@ -95,9 +131,9 @@ export function VoiceRecorder(props: {
 
   // Tell MessageInput whether it should hide the rest of the input row.
   useEffect(() => {
-    props.onActiveChange(state !== "idle");
+    props.onActiveChange(state !== "idle" || !!recording);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onActiveChange is a stable setState
-  }, [state]);
+  }, [state, !!recording]);
 
   useEffect(() => {
     if (state === "recording" && elapsed >= MAX_RECORD_SECONDS) {
@@ -110,9 +146,12 @@ export function VoiceRecorder(props: {
     setState("requesting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (unmountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       const picked = pickMime();
-      mimeRef.current = picked;
       chunksRef.current = [];
 
       const recorder = MediaRecorder.isTypeSupported(picked.mime)
@@ -123,12 +162,9 @@ export function VoiceRecorder(props: {
       };
       recorder.onstop = () => {
         stopStream();
-        const blob = new Blob(chunksRef.current, { type: mimeRef.current?.mime ?? "audio/webm" });
-        blobRef.current = blob;
-        const url = URL.createObjectURL(blob);
-        previewUrlRef.current = url;
-        setPreviewUrl(url);
-        setState("preview");
+        const clip = new File(chunksRef.current, `voice-${Date.now()}.${picked.ext}`, { type: picked.mime });
+        setRecording(roomId, { file: clip, status: "ready" });
+        setState("idle");
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
@@ -160,25 +196,16 @@ export function VoiceRecorder(props: {
     setElapsed(0);
   }
 
-  function cancelPreview() {
-    revokePreview();
-    blobRef.current = null;
-    setPreviewUrl(null);
-    setState("idle");
-    setElapsed(0);
-  }
-
-  function sendRecording() {
-    const blob = blobRef.current;
-    const mime = mimeRef.current;
-    if (!blob || !mime) return;
-    const file = new File([blob], `voice-${Date.now()}.${mime.ext}`, { type: mime.mime });
-    props.onSend(file);
-    revokePreview();
-    blobRef.current = null;
-    setPreviewUrl(null);
-    setState("idle");
-    setElapsed(0);
+  async function sendRecording() {
+    if (!recording || recording.status === "sending") return;
+    setRecording(roomId, { ...recording, status: "sending" });
+    try {
+      await props.onSend(recording.file);
+      setRecording(roomId, null);
+    } catch (error) {
+      console.error("tc-chat: failed to send the recording", error);
+      setRecording(roomId, { ...recording, status: "failed" });
+    }
   }
 
   if (!supported) return null;
@@ -222,14 +249,21 @@ export function VoiceRecorder(props: {
     );
   }
 
-  if (state === "preview" && previewUrl) {
+  if (recording) {
+    const sending = recording.status === "sending";
     return (
       <div class="voice-recorder voice-recorder--preview">
-        <audio class="voice-recorder-audio" controls src={previewUrl} />
-        <button type="button" class="voice-recorder-cancel-btn" onClick={cancelPreview}>
+        {recording.status === "failed" && <p class="form-error" role="alert">{t("chat.voiceSendFailed")}</p>}
+        <audio class="voice-recorder-audio" controls src={previewUrl ?? undefined} />
+        <button
+          type="button"
+          class="voice-recorder-cancel-btn"
+          disabled={sending}
+          onClick={() => setRecording(roomId, null)}
+        >
           {t("common.cancel")}
         </button>
-        <button type="button" class="send-btn" onClick={sendRecording}>
+        <button type="button" class="send-btn" disabled={props.disabled || sending} onClick={sendRecording}>
           <Send size={16} /> {t("common.send")}
         </button>
       </div>

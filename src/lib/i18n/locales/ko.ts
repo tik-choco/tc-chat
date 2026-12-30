@@ -92,6 +92,7 @@ export const ko: Messages = {
     voiceRecording: "녹음 중…",
     voiceStopRecording: "녹음 중지",
     voiceCancelRecording: "녹음 취소",
+    voiceSendFailed: "보내지 못했어요. 녹음은 그대로 남아 있어요.",
     voiceMicDenied: "마이크에 접근할 수 없어요. 브라우저 설정에서 마이크 사용을 허용해주세요.",
     // GifPicker
     gifPickerTitle: "GIF 선택",

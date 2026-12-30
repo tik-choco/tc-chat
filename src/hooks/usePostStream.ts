@@ -515,9 +515,9 @@ export function usePostStream(roomId: string | null, surface: PostSurface, local
     });
   }
 
-  /** A freshly uploaded media file (its bytes become the CID body). */
+  /** A freshly uploaded media file (its bytes become the CID body). Rejects when it was not sent, like createPost. */
   async function createMedia(file: File, channel?: string) {
-    if (!roomId) return;
+    if (!roomId) throw new Error("the room is not joined");
     const identity = await ensureDidIdentity();
     const id = newId();
     const enc = generatePostEnc();
