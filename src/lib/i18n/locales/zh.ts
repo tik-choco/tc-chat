@@ -29,6 +29,7 @@ export const zh: Messages = {
     irreversible: "此操作无法撤销。",
     retry: "重试",
     mediaUnavailable: "内容不可用（发布者可能已离线）",
+    sendFailed: "发送失败。你输入的内容仍然保留。",
   },
 
   settings: {

@@ -13,7 +13,7 @@ export function CalendarEventRow(props: {
   event: PostNode;
   localId: string | null;
   directory: ProfileDirectory;
-  onEdit: (id: string, input: EventFormValues) => void;
+  onEdit: (id: string, input: EventFormValues) => void | Promise<void>;
   onDelete: (id: string) => void;
 }) {
   const t = useT();
@@ -35,8 +35,8 @@ export function CalendarEventRow(props: {
           endsAt: event.endsAt,
           location: event.location,
         }}
-        onSubmit={(input) => {
-          onEdit(event.id, input);
+        onSubmit={async (input) => {
+          await onEdit(event.id, input);
           setEditing(false);
         }}
         onCancel={() => setEditing(false)}

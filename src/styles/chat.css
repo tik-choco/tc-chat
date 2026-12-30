@@ -1400,6 +1400,10 @@
   flex-direction: column;
 }
 
+.message-input-container > .form-error {
+  margin: var(--space-2) var(--space-4);
+}
+
 .message-input {
   display: flex;
   align-items: center;

@@ -27,12 +27,12 @@ export function ProjectBoard(props: {
   ready: boolean;
   history?: RoomHistoryState;
   directory: ProfileDirectory;
-  onCreate: (input: CreatePostInput) => void;
+  onCreate: (input: CreatePostInput) => void | Promise<void>;
   onToggleReaction: (targetId: string, emoji: string) => void;
   onEdit: (
     targetId: string,
     input: { text?: string; title?: string; thumb?: { bytes: Uint8Array; mimeType: string } | null },
-  ) => void;
+  ) => void | Promise<void>;
   onDelete: (targetId: string) => void;
   /**
    * Controlled open-thread id: App lifts it here so the URL hash can
@@ -115,8 +115,8 @@ export function ProjectBoard(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openThreadId, roots]);
 
-  function handleCreate(input: CreatePostInput) {
-    onCreate(input);
+  async function handleCreate(input: CreatePostInput) {
+    await onCreate(input);
     setComposing(false);
     setComposerSeed(null);
   }

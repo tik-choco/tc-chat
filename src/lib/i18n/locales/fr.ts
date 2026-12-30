@@ -30,6 +30,7 @@ export const fr: Messages = {
     irreversible: "Cette action est irréversible.",
     retry: "Réessayer",
     mediaUnavailable: "Contenu indisponible (l'auteur est peut-être hors ligne)",
+    sendFailed: "L'envoi a échoué. Ton texte est toujours là.",
   },
 
   settings: {

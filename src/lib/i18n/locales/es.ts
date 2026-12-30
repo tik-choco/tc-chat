@@ -30,6 +30,7 @@ export const es: Messages = {
     irreversible: "Esta acción no se puede deshacer.",
     retry: "Reintentar",
     mediaUnavailable: "Contenido no disponible (puede que quien lo publicó esté desconectado)",
+    sendFailed: "No se pudo enviar. Lo que escribiste sigue aquí.",
   },
 
   settings: {

@@ -26,11 +26,11 @@ export function useCalendarEvents(roomId: string | null, localName: string) {
 
   function createEvent(input: CreateEventInput) {
     const post: CreatePostInput = { parentId: null, kind: "event", ...input };
-    createPost(post);
+    return createPost(post);
   }
 
   function editEvent(id: string, input: EditEventInput) {
-    editPost(id, input);
+    return editPost(id, input);
   }
 
   return { events: nodes, createEvent, editEvent, deleteEvent: deletePost };

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, fireEvent, cleanup } from "@testing-library/preact";
+import { render, fireEvent, cleanup, waitFor } from "@testing-library/preact";
 import { MessageInput } from "./MessageInput";
 import { loadDraft, saveDraft } from "../lib/draftStore";
 
@@ -80,6 +80,64 @@ describe("MessageInput", () => {
     fireEvent.input(textarea, { target: { value: "line1\nline2" } });
     fireEvent.keyDown(textarea, { key: "Enter" });
     expect(onSendText).toHaveBeenCalledWith("line1\nline2");
+  });
+});
+
+describe("MessageInput failed sends", () => {
+  let fail: (() => void)[];
+  const onSendText = vi.fn((_text: string) => new Promise<void>((_, reject) => {
+    fail.push(() => reject(new Error("not sent")));
+  }));
+  beforeEach(() => {
+    fail = [];
+    onSendText.mockClear();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const type = (textarea: HTMLTextAreaElement, value: string) => fireEvent.input(textarea, { target: { value } });
+  const send = (textarea: HTMLTextAreaElement, value: string) => {
+    type(textarea, value);
+    fireEvent.keyDown(textarea, { key: "Enter" });
+  };
+
+  it("puts the text back, says so, and keeps it as the draft", async () => {
+    const { textarea, queryByRole } = renderInput({ onSendText });
+    send(textarea, "line1\nline2 ");
+    expect(textarea.value).toBe("");
+    fail[0]();
+    await waitFor(() => expect(textarea.value).toBe("line1\nline2 "));
+    expect(queryByRole("alert")?.textContent).toContain("送信できませんでした");
+    expect(loadDraft("room1")).toBe("line1\nline2 ");
+    type(textarea, "line1");
+    expect(queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the order of several failed sends and what was typed meanwhile", async () => {
+    const { textarea } = renderInput({ onSendText });
+    send(textarea, "first");
+    send(textarea, "second");
+    type(textarea, "third");
+    fail[0]();
+    await waitFor(() => expect(textarea.value).toBe("first\nthird"));
+    fail[1]();
+    await waitFor(() => expect(textarea.value).toBe("first\nsecond\nthird"));
+    expect(loadDraft("room1")).toBe("first\nsecond\nthird");
+  });
+
+  it("returns the text to the draft of its own room after a room switch or unmount", async () => {
+    const { textarea, rerender, unmount } = renderInput({ onSendText });
+    send(textarea, "for room1");
+    rerender(
+      <MessageInput roomId="room2" disabled={false} onSendText={onSendText} onSendFile={noop} onSendStoredFile={noop} />,
+    );
+    send(textarea, "for room2");
+    fail[0]();
+    await waitFor(() => expect(loadDraft("room1")).toBe("for room1"));
+    expect(textarea.value).toBe("");
+    unmount();
+    fail[1]();
+    await waitFor(() => expect(loadDraft("room2")).toBe("for room2"));
   });
 });
 

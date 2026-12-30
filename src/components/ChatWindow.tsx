@@ -92,12 +92,13 @@ export function ChatWindow(props: {
    * `tc-chat:post` wire with `parentId` set (see useChatRoom.sendText), so
    * omitting it keeps every existing caller (e.g. sendInviteDm) working
    * unchanged. ChatWindow itself supplies this from its own reply-bar state;
-   * it does not come from MessageInput (which stays reply-agnostic). */
-  onSendText: (text: string, replyToId?: string | null) => void;
+   * it does not come from MessageInput (which stays reply-agnostic).
+   * A rejection means the text was not sent. */
+  onSendText: (text: string, replyToId?: string | null) => void | Promise<void>;
   onSendFile: (file: File) => void;
   onSendStoredFile: (entry: TcStorageFileEntry) => void;
   onToggleReaction: (targetId: string, emoji: string) => void;
-  onEditMessage: (targetId: string, text: string) => void;
+  onEditMessage: (targetId: string, text: string) => void | Promise<void>;
   onDeleteMessage: (targetId: string) => void;
   /** Open a participant's read-only profile card (by DID + a fallback name). */
   onOpenProfile: (did: string, fallbackName: string) => void;
@@ -188,9 +189,16 @@ export function ChatWindow(props: {
   const messagesById = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   const replyTarget = replyToId ? messagesById.get(replyToId) : undefined;
 
-  function handleSendText(text: string) {
-    onSendText(text, replyTarget?.id ?? null);
+  async function handleSendText(text: string) {
+    const replyId = replyTarget?.id ?? null;
     setReplyToId(null);
+    try {
+      await onSendText(text, replyId);
+    } catch (error) {
+      // MessageInput puts the text back; it is still a reply. An id from a room or channel that was left resolves to nothing.
+      setReplyToId((current) => current ?? replyId);
+      throw error;
+    }
   }
 
   function jumpToMessage(id: string) {

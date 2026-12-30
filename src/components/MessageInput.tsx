@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { Paperclip, Archive, Send, ImagePlay } from "lucide-preact";
 import { loadTcStorageFiles, type TcStorageFileEntry } from "../interop/tcStorageFiles";
@@ -23,12 +23,20 @@ export function MessageInput(props: {
   disabled: boolean;
   placeholder?: string;
   onTyping?: () => void;
-  onSendText: (text: string) => void;
+  /** A rejection means the text was not sent: it is put back into the field. */
+  onSendText: (text: string) => void | Promise<void>;
   onSendFile: (file: File) => void;
   onSendStoredFile: (entry: TcStorageFileEntry) => void;
 }) {
   const t = useT();
   const [text, setText] = useState(() => loadDraft(props.roomId));
+  // The latest text for a send that fails later, when `text` of that render is stale.
+  const textRef = useRef(text);
+  // The room whose text the field holds; null once unmounted.
+  const openRoomRef = useRef<string | null>(null);
+  // What failed sends put at the start of the field, so that a further one goes after it.
+  const restoredRef = useRef("");
+  const [sendFailed, setSendFailed] = useState(false);
   const [showStoragePicker, setShowStoragePicker] = useState(false);
   // While the voice recorder is recording/previewing/erroring, it replaces
   // the rest of the input row (attach/text/send) instead of sitting beside it.
@@ -41,6 +49,11 @@ export function MessageInput(props: {
   const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingDraftRef = useRef<{ roomId: string; text: string } | null>(null);
 
+  function changeText(value: string) {
+    textRef.current = value;
+    setText(value);
+  }
+
   function flushPendingDraft() {
     if (draftSaveTimer.current !== null) {
       clearTimeout(draftSaveTimer.current);
@@ -52,6 +65,11 @@ export function MessageInput(props: {
     }
   }
 
+  function cancelPendingDraft() {
+    pendingDraftRef.current = null;
+    flushPendingDraft(); // only stops the timer now
+  }
+
   // Re-seed the composer whenever the room changes: load the incoming room's
   // saved draft, and — via the cleanup, which fires for the OLD roomId before
   // the new one is applied — flush (don't drop) whatever was still pending
@@ -59,8 +77,11 @@ export function MessageInput(props: {
   // the whole chat window closing), so the last debounced-but-unsaved
   // characters aren't lost there either.
   useEffect(() => {
-    setText(loadDraft(props.roomId));
+    openRoomRef.current = props.roomId;
+    changeText(loadDraft(props.roomId));
+    setSendFailed(false);
     return () => {
+      openRoomRef.current = null;
       flushPendingDraft();
     };
   }, [props.roomId]);
@@ -68,13 +89,7 @@ export function MessageInput(props: {
   function scheduleDraftSave(roomId: string, value: string) {
     pendingDraftRef.current = { roomId, text: value };
     if (draftSaveTimer.current !== null) clearTimeout(draftSaveTimer.current);
-    draftSaveTimer.current = setTimeout(() => {
-      draftSaveTimer.current = null;
-      if (pendingDraftRef.current) {
-        saveDraft(pendingDraftRef.current.roomId, pendingDraftRef.current.text);
-        pendingDraftRef.current = null;
-      }
-    }, DRAFT_SAVE_DEBOUNCE_MS);
+    draftSaveTimer.current = setTimeout(flushPendingDraft, DRAFT_SAVE_DEBOUNCE_MS);
   }
 
   function resizeTextarea() {
@@ -84,30 +99,47 @@ export function MessageInput(props: {
     el.style.height = Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT) + "px";
   }
 
-  function sendText() {
+  // Also covers text that was not typed: a loaded draft, a failed send, the empty field after a send.
+  useLayoutEffect(resizeTextarea, [text]);
+
+  /** Puts unsent text back in front of whatever was typed meanwhile, or into the draft of a room that was left. */
+  function restoreUnsent(roomId: string, unsent: string) {
+    const isOpen = openRoomRef.current === roomId;
+    const current = isOpen ? textRef.current : loadDraft(roomId);
+    const earlier = current.startsWith(restoredRef.current) ? restoredRef.current : "";
+    const typed = current.slice(earlier.length).replace(/^\n/, "");
+    restoredRef.current = earlier ? `${earlier}\n${unsent}` : unsent;
+    const restored = typed.trim() ? `${restoredRef.current}\n${typed}` : restoredRef.current;
+    if (isOpen) {
+      cancelPendingDraft();
+      changeText(restored);
+      setSendFailed(true);
+    }
+    saveDraft(roomId, restored);
+  }
+
+  async function sendText() {
     const trimmed = text.trim();
     if (!trimmed) return;
-    props.onSendText(trimmed);
-    setText("");
+    const { roomId, onSendText } = props;
+    // The field is emptied right away, so that the next message can be typed during the send.
+    changeText("");
+    setSendFailed(false);
     // A pending debounced save for this room would otherwise fire after send
     // and resurrect the just-sent text as a "draft".
-    if (draftSaveTimer.current !== null) {
-      clearTimeout(draftSaveTimer.current);
-      draftSaveTimer.current = null;
-    }
-    pendingDraftRef.current = null;
-    clearDraft(props.roomId);
-    // Collapse back to a single line; scrollHeight reflects the now-empty
-    // value once the browser has applied the "auto" reset.
-    const el = textareaRef.current;
-    if (el) {
-      el.style.height = "auto";
+    cancelPendingDraft();
+    clearDraft(roomId);
+    try {
+      await onSendText(trimmed);
+    } catch (error) {
+      console.error("tc-chat: failed to send the message", error);
+      restoreUnsent(roomId, text);
     }
   }
 
   function submit(e: JSX.TargetedEvent<HTMLFormElement>) {
     e.preventDefault();
-    sendText();
+    void sendText();
   }
 
   function handleFilePick(e: JSX.TargetedEvent<HTMLInputElement>) {
@@ -142,6 +174,7 @@ export function MessageInput(props: {
       {showGifPicker && (
         <GifPicker onSelect={handleGifSelect} onCancel={() => setShowGifPicker(false)} />
       )}
+      {sendFailed && <p class="form-error" role="alert">{t("common.sendFailed")}</p>}
       <form class="message-input" onSubmit={submit}>
         {!voiceActive && (
           <>
@@ -198,10 +231,10 @@ export function MessageInput(props: {
               disabled={props.disabled}
               onInput={(e) => {
                 const value = (e.target as HTMLTextAreaElement).value;
-                setText(value);
+                changeText(value);
+                setSendFailed(false);
                 scheduleDraftSave(props.roomId, value);
                 if (value.trim()) props.onTyping?.();
-                resizeTextarea();
               }}
               onKeyDown={(e) => {
                 // IME composition (e.g. Japanese kana→kanji) commits via
@@ -209,7 +242,7 @@ export function MessageInput(props: {
                 if (e.isComposing || e.keyCode === 229) return;
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  sendText();
+                  void sendText();
                 }
               }}
             />
