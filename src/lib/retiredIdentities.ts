@@ -199,7 +199,9 @@ async function isMentionedInContent(dir: FileSystemDirectoryHandle, cids: string
   });
   if (mentioned) return true;
   for (const { name } of await indexedDB.databases()) {
-    if (name && (await databaseMentions(name, cids))) return true;
+    // The empty string is a valid name. Without a name the database cannot be checked.
+    if (typeof name !== "string") throw new Error("the name of an IndexedDB database is missing");
+    if (await databaseMentions(name, cids)) return true;
   }
   return false;
 }

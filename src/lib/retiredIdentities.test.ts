@@ -251,9 +251,11 @@ describe("records on mistseed's list of blocks to delete", () => {
   const listKey = "tc-shared-did-identity-old-cids-v1";
   const reference = JSON.stringify([{ cid: cid("cbor", "a") }]);
   const pins = (root: string, chunk: string) => put(meta, metaName("pins"), JSON.stringify({ v: 1, roots: { [root]: [root, chunk] } }));
-  const database = (value: unknown) => vi.stubGlobal("indexedDB", {
-    databases: async () => [{ name: "fake-app" }],
-    open: () => {
+  const database = (value: unknown, name = "fake-app") => databases([{ name }], value);
+  const databases = (list: { name?: string }[], value: unknown) => vi.stubGlobal("indexedDB", {
+    databases: async () => list,
+    open: (name: string) => {
+      if (!list.some((entry) => entry.name === name)) throw new Error("not a listed database");
       const request: Record<string, unknown> = {};
       const store = {
         openCursor: () => {
@@ -295,6 +297,7 @@ describe("records on mistseed's list of blocks to delete", () => {
       ["a localStorage key that only starts like the list's", () => localStorage.setItem(`${listKey}-copy`, reference)],
       ["a key-value entry", () => put(meta, metaName("fake-app-files"), reference)],
       ["IndexedDB", () => database(JSON.parse(reference))],
+      ["an IndexedDB database with an empty name", () => database(JSON.parse(reference), "")],
       ["the content of a file", () => put(blocks, cid("raw", "d"), reference.padEnd(2000))],
       ["a file with the same content", (chunk, json) => put(blocks, cid("cbor", "d"), manifest("my-backup.json", json.length, chunk))],
     ])("keeps the blocks for %s", async (_, prepare) => {
@@ -306,6 +309,36 @@ describe("records on mistseed's list of blocks to delete", () => {
       await start(root);
       expect([...blocks]).toEqual(before);
     });
+
+    it("deletes the blocks when a database with an empty name does not name them", async () => {
+      const { root } = putRecord(await newRecord());
+      database({ cid: cid("cbor", "b") }, "");
+      await start(root);
+      expect(blocks.size).toBe(0);
+    });
+
+    it("keeps the blocks while the name of a database is missing", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { root } = putRecord(await newRecord());
+      databases([{ name: undefined }], {});
+      const before = [...blocks];
+      await start(root);
+      expect([...blocks]).toEqual(before);
+      expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: expect.stringContaining("IndexedDB") }));
+      databases([], {}); // checked again on the next start
+      await start(root);
+      expect(blocks.size).toBe(0);
+    });
+  });
+
+  it("keeps the pointer of the current DID while the name of a database is missing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { root } = putRecord(await newRecord());
+    localStorage.setItem(sharedIdentityCidKey, root);
+    databases([{ name: undefined }], {});
+    await ensureSharedDidIdentity({ backend: createIdentityStorageBackend() });
+    expect(localStorage.getItem(sharedIdentityCidKey)).toBe(root);
+    expect(blocks.size).toBe(2);
   });
 
   it("keeps a retired record that is pinned itself", async () => {
