@@ -245,3 +245,74 @@ describe("replacing an identity", () => {
     expect(localStorage.getItem(sharedIdentityCidKey)).toBe(sharedIdentityKvPointer);
   });
 });
+
+// mistseed keeps the CIDs of old records there until their blocks are deleted.
+describe("records on mistseed's list of blocks to delete", () => {
+  const listKey = "tc-shared-did-identity-old-cids-v1";
+  const reference = JSON.stringify([{ cid: cid("cbor", "a") }]);
+  const pins = (root: string, chunk: string) => put(meta, metaName("pins"), JSON.stringify({ v: 1, roots: { [root]: [root, chunk] } }));
+  const database = (value: unknown) => vi.stubGlobal("indexedDB", {
+    databases: async () => [{ name: "fake-app" }],
+    open: () => {
+      const request: Record<string, unknown> = {};
+      const store = {
+        openCursor: () => {
+          const cursor: Record<string, unknown> = {};
+          queueMicrotask(() => { cursor.result = { key: 1, value, continue: () => { cursor.result = null; (cursor.onsuccess as () => void)(); } }; (cursor.onsuccess as () => void)(); });
+          return cursor;
+        },
+      };
+      request.result = { objectStoreNames: ["files"], transaction: () => ({ objectStore: () => store }), close: () => {} };
+      queueMicrotask(() => (request.onsuccess as () => void)());
+      return request;
+    },
+  });
+  const paths: [string, (root: string) => Promise<unknown>][] = [
+    ["of the current DID", (root) => {
+      localStorage.setItem(sharedIdentityCidKey, root);
+      return ensureSharedDidIdentity({ backend: createIdentityStorageBackend() });
+    }],
+    ["that the pointer no longer names", () => sweep()],
+  ];
+
+  describe.each(paths)("%s", (_, start) => {
+    it("deletes the blocks when nothing else names them", async () => {
+      const json = await newRecord();
+      const { chunk, root } = putRecord(json);
+      const list = `${cid("cbor", "z")} ${root} ${chunk}`;
+      localStorage.setItem(listKey, list);
+      database({ cid: cid("cbor", "b") });
+      await start(root);
+      expect(blocks.size).toBe(0);
+      expect([...meta.values()].map((file) => decoder.decode(file.bytes))).toEqual([json]);
+      // mistseed removes the entry itself on its next start.
+      expect(localStorage.getItem(listKey)).toBe(list);
+    });
+
+    it.each<[string, (chunk: string, json: string) => void]>([
+      ["the pin of another file", (chunk) => pins(cid("cbor", "d"), chunk)],
+      ["localStorage", () => localStorage.setItem("fake-app-files", reference)],
+      ["a localStorage key that only starts like the list's", () => localStorage.setItem(`${listKey}-copy`, reference)],
+      ["a key-value entry", () => put(meta, metaName("fake-app-files"), reference)],
+      ["IndexedDB", () => database(JSON.parse(reference))],
+      ["the content of a file", () => put(blocks, cid("raw", "d"), reference.padEnd(2000))],
+      ["a file with the same content", (chunk, json) => put(blocks, cid("cbor", "d"), manifest("my-backup.json", json.length, chunk))],
+    ])("keeps the blocks for %s", async (_, prepare) => {
+      const json = await newRecord();
+      const { chunk, root } = putRecord(json);
+      localStorage.setItem(listKey, root);
+      prepare(chunk, json);
+      const before = [...blocks];
+      await start(root);
+      expect([...blocks]).toEqual(before);
+    });
+  });
+
+  it("keeps a retired record that is pinned itself", async () => {
+    const { chunk, root } = putRecord(await newRecord());
+    localStorage.setItem(listKey, root);
+    pins(root, chunk);
+    await sweep();
+    expect(blocks.size).toBe(2);
+  });
+});

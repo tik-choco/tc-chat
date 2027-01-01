@@ -28,6 +28,8 @@ const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 const META_DIR = "mistlib-meta";
 /** mistlib's file for the key-value entry "pins". */
 const PINS_FILE = "m_70696e73";
+/** mistseed's list of the CIDs whose blocks it still has to delete. It needs none of them. */
+const OLD_CIDS_KEY = "tc-shared-did-identity-old-cids-v1";
 
 const encoder = new TextEncoder();
 const latin1 = new TextDecoder("latin1");
@@ -158,12 +160,14 @@ async function leftoverManifests(dir: FileSystemDirectoryHandle, json: string): 
 const mentions = (text: string, cids: string[]) => cids.some((cid) => text.includes(cid));
 
 /**
- * Pins, pointers and everything else that the apps keep in localStorage or the key-value store. For the manifest
- * `shared`, the shared pointer and a pin of its own do not count: tc-storage pins every record that it shares.
+ * Pins, pointers and everything else that the apps keep in localStorage or the key-value store, except mistseed's
+ * list of blocks to delete. For the manifest `shared`, the shared pointer and a pin of its own do not count:
+ * tc-storage pins every record that it shares.
  */
 async function isReferenced(cids: string[], shared?: string): Promise<boolean> {
   for (let index = 0; index < localStorage.length; index++) {
     const key = localStorage.key(index) ?? "";
+    if (key === OLD_CIDS_KEY) continue;
     if (shared && key === sharedIdentityCidKey) continue;
     if (mentions(localStorage.getItem(key) ?? "", cids)) return true;
   }
