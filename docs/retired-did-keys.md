@@ -25,7 +25,7 @@
 
 1. 中身が DID の記録と完全に一致し、秘密鍵が DID と合う。
 2. 参照するマニフェストが 1 つ以上あり、その名前が `tc-shared` か `did-identity.json` だけで、ほかのファイルの一部ではない。
-3. CID が、ピン、localStorage、KV、ほかのブロック、IndexedDB のどこにも出てこない。ただし、localStorage の `tc-shared-did-identity-old-cids-v1` は数えない。mistseed がこれから消すブロックの一覧で、ブロックを必要とする参照ではないため。
+3. CID が、ピン、localStorage、KV、ほかのブロック、IndexedDB のどこにも出てこない。ただし、localStorage の `tc-shared-did-identity-old-cids-v1` は数えない。mistseed がこれから消すブロックの一覧で、ブロックを必要とする参照ではないため。IndexedDB は名前が空文字のものも調べ、名前を取得できないものがあれば「確かめられない」とみなす。
 4. 保存から 10 秒以上たっている（保存の途中のものを避けるため）。
 
 KV に写して読み戻した後、鍵のブロック、マニフェストの順に消す。
